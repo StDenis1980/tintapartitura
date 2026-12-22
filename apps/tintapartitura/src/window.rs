@@ -196,6 +196,14 @@ impl Viewer {
             "note.write_g" => self.write(Step::G),
             "note.write_a" => self.write(Step::A),
             "note.write_b" => self.write(Step::B),
+            "note.chord_c" => self.add_to_chord(Step::C),
+            "note.chord_d" => self.add_to_chord(Step::D),
+            "note.chord_e" => self.add_to_chord(Step::E),
+            "note.chord_f" => self.add_to_chord(Step::F),
+            "note.chord_g" => self.add_to_chord(Step::G),
+            "note.chord_a" => self.add_to_chord(Step::A),
+            "note.chord_b" => self.add_to_chord(Step::B),
+            "note.tie" => self.tie(),
             "note.dot" => self.dot(),
             "note.delete" => self.delete(),
             "file.save_pdf" => self.export(),
@@ -403,6 +411,45 @@ impl Viewer {
             result = document.write(note, step, None);
         }
         if self.edited(Some(result)) {
+            self.typed = true;
+            let name = self.selected.and_then(|n| self.document.as_ref()?.name_of(n));
+            self.pen = name.and_then(|n| n.length);
+        }
+    }
+
+    fn add_to_chord(&mut self, step: Step) {
+        let Some(note) = self.selected else { return };
+        if self.document.as_ref().and_then(|d| d.name_of(note)).is_some_and(|n| n.rest) {
+            self.write(step);
+            return;
+        }
+        let result = self.document.as_mut().map(|d| d.add_to_chord(note, step));
+        self.moved_to(result);
+    }
+
+    fn tie(&mut self) {
+        let (Some(document), Some(note)) = (&mut self.document, self.selected) else {
+            return;
+        };
+        // A tie from the last note needs a measure to go to.
+        let at_end = document.next_written(note).is_none() && !document.ties(note).0;
+        if at_end && document.name_of(note).is_some_and(|n| !n.rest) {
+            let result = document.append_measure();
+            if !self.edited(Some(result)) {
+                return;
+            }
+        }
+        let result = self.document.as_mut().map(|d| d.tie(note));
+        self.moved_to(result);
+    }
+
+    /// After an edit that leaves another note to go on from.
+    fn moved_to(&mut self, result: Option<Result<NoteRef, tintapartitura::Error>>) {
+        let to = result.as_ref().and_then(|r| r.as_ref().ok().copied());
+        if let Some(to) = to {
+            self.selected = Some(to);
+        }
+        if self.edited(result.map(|r| r.map(|_| ()))) {
             self.typed = true;
             let name = self.selected.and_then(|n| self.document.as_ref()?.name_of(n));
             self.pen = name.and_then(|n| n.length);
@@ -780,11 +827,14 @@ impl Viewer {
                     command = Some(id);
                 }
             }
+            if !name.rest && self.note_button(ui, "note.tie", tr(lang, "Tie"), false) {
+                command = Some("note.tie");
+            }
             if !name.rest && self.note_button(ui, "note.delete", tr(lang, "Delete note"), false) {
                 command = Some("note.delete");
             }
             ui.separator();
-            ui.label(tr(lang, "Type A–G to write notes."));
+            ui.label(tr(lang, "A–G: notes, Shift+A–G: chord."));
         });
         if let Some(command) = command {
             self.run(ui.ctx(), command);

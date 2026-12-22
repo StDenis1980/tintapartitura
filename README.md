@@ -27,6 +27,9 @@ Ctrl+N (or "New score…") asks for title, composer, instruments, meter, key and
 on one page and starts at the first rest. Typing past the last measure adds one; Ctrl+B adds an
 empty measure and Ctrl+Shift+B removes the last one if it has no notes.
 
+Shift+A–G adds a note on top of the chord, and T ties the note to the next one (writing it first
+if a rest follows, also across the barline); T again takes the tie away.
+
 Without a window: `--new OUT --instrument ID …` writes an empty score, `--add-measures N` and
 `--remove-measures N` change its length, and `--change PART:MEASURE:NOTE:WHAT … --save OUT` (see `--change` in `main.rs`).
 

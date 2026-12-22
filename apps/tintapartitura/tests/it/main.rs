@@ -119,3 +119,16 @@ fn writing_over_a_tied_note_goes_on_after_the_tie() {
     let first = document.neighbour(None, true).unwrap();
     assert!(document.name_of(document.next_written(first).unwrap()).unwrap().rest);
 }
+
+#[test]
+fn writing_goes_on_after_the_whole_chord() {
+    let mut document = Document::from_bytes(SCORE.into(), "test".into()).unwrap();
+    let first = document.neighbour(None, true).unwrap();
+    let added = document.add_to_chord(first, craft_notation::Step::E).unwrap();
+    assert!(document.next_written(first).is_none() && document.next_written(added).is_none());
+    // A tie has a rest or the same note to go to; here there is neither yet.
+    assert!(document.tie(first).is_err());
+    document.append_measure().unwrap();
+    let to = document.tie(first).unwrap();
+    assert_eq!(to.measure, 1);
+}

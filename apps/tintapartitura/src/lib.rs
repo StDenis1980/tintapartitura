@@ -115,6 +115,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::Unwritable => "this length cannot be written here",
         EditError::CannotAdd => "a measure cannot be added to this score",
         EditError::NotEmpty => "only an empty last measure can be removed",
+        EditError::NothingToTie => "a tie needs the same note or a rest right after this one",
         _ => return error.to_string(),
     };
     text::tr(lang, text).to_owned()
@@ -232,6 +233,20 @@ impl Document {
         self.laid_out_again()
     }
 
+    /// Adds a note of this letter on top of a chord; see [`Editor::add_to_chord`].
+    pub fn add_to_chord(&mut self, note: NoteRef, step: Step) -> Result<NoteRef, Error> {
+        let added = self.editor.add_to_chord(note, step)?;
+        self.laid_out_again()?;
+        Ok(added)
+    }
+
+    /// Ties a note to the one after it, or takes the tie away; see [`Editor::tie`].
+    pub fn tie(&mut self, note: NoteRef) -> Result<NoteRef, Error> {
+        let to = self.editor.tie(note)?;
+        self.laid_out_again()?;
+        Ok(to)
+    }
+
     pub fn delete(&mut self, note: NoteRef) -> Result<(), Error> {
         self.editor.delete(note)?;
         self.laid_out_again()
@@ -336,7 +351,8 @@ impl Document {
         let mut tied = self.ties(from).0;
         loop {
             note = self.neighbour(Some(note), true)?;
-            if self.line_of(note).as_ref() == Some(&line) {
+            // The other notes of its chord sound with `from`, so they are not after it.
+            if self.line_of(note).as_ref() == Some(&line) && !self.same_chord(from, note) {
                 let (start, stop) = self.ties(note);
                 if !(tied && stop) {
                     return Some(note);
@@ -346,8 +362,22 @@ impl Document {
         }
     }
 
+    fn same_chord(&self, a: NoteRef, b: NoteRef) -> bool {
+        let measure = self.editor.import().score.parts.get(a.part).and_then(|p| p.measures.get(a.measure));
+        let Some(measure) = measure.filter(|_| (a.part, a.measure) == (b.part, b.measure)) else {
+            return false;
+        };
+        let events: Vec<usize> = measure
+            .events
+            .iter()
+            .enumerate()
+            .flat_map(|(i, e)| std::iter::repeat_n(i, e.notes.len().max(1)))
+            .collect();
+        events.get(a.note) == events.get(b.note)
+    }
+
     /// Whether a tie starts and whether one ends at a note.
-    fn ties(&self, note: NoteRef) -> (bool, bool) {
+    pub fn ties(&self, note: NoteRef) -> (bool, bool) {
         let measure = self
             .editor
             .import()

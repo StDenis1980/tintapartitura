@@ -38,6 +38,21 @@ enum Change {
     Write(Step),
     Length(NoteValue, u8),
     Delete,
+    Chord(Step),
+    Tie,
+}
+
+fn letter(text: &str) -> Option<Step> {
+    Some(match text {
+        "C" => Step::C,
+        "D" => Step::D,
+        "E" => Step::E,
+        "F" => Step::F,
+        "G" => Step::G,
+        "A" => Step::A,
+        "B" => Step::B,
+        _ => return None,
+    })
 }
 
 fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
@@ -51,6 +66,8 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
     let kind = fields.next()?;
     let change = if kind == "delete" {
         Change::Delete
+    } else if kind == "tie" {
+        Change::Tie
     } else {
         let value = fields.next()?;
         let by = || value.parse::<i8>().ok();
@@ -58,16 +75,8 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "step" => Change::Pitch(PitchChange::Step(by()?)),
             "half" => Change::Pitch(PitchChange::Semitone(by()?)),
             "octave" => Change::Pitch(PitchChange::Octave(by()?)),
-            "write" => Change::Write(match value {
-                "C" => Step::C,
-                "D" => Step::D,
-                "E" => Step::E,
-                "F" => Step::F,
-                "G" => Step::G,
-                "A" => Step::A,
-                "B" => Step::B,
-                _ => return None,
-            }),
+            "write" => Change::Write(letter(value)?),
+            "chord" => Change::Chord(letter(value)?),
             "length" => {
                 let plain = value.trim_end_matches('.');
                 let length = match plain {
@@ -150,6 +159,8 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Write(step) => document.write(note, step, None),
                     Change::Length(length, dots) => document.set_length(note, length, dots),
                     Change::Delete => document.delete(note),
+                    Change::Chord(step) => document.add_to_chord(note, step).map(|_| ()),
+                    Change::Tie => document.tie(note).map(|_| ()),
                 }
                 .map_err(|e| format!("{}: {e}", value.display()))?;
             }
