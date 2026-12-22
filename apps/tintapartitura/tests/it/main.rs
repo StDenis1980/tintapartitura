@@ -78,3 +78,31 @@ fn notes_are_written_lengthened_and_deleted() {
     document.delete(rest).unwrap();
     assert!(document.name_of(rest).unwrap().rest);
 }
+
+#[test]
+fn a_new_score_is_written_and_typing_stays_on_its_staff() {
+    use craft_notation::{INSTRUMENTS, NewScore, NoteValue, Step};
+    let piano = &INSTRUMENTS[0];
+    let xml = craft_notation::new_score(&NewScore {
+        title: "Waltz",
+        composer: "",
+        parts: vec![(piano, piano.name.into())],
+        fifths: 0,
+        beats: 3,
+        beat_type: 4,
+        measures: 2,
+    })
+    .unwrap();
+    let mut document = Document::new_score(xml).unwrap();
+    assert!(document.is_modified(), "a score no file holds is not saved");
+    let top = document.neighbour(None, true).unwrap();
+    document.write(top, Step::G, Some((NoteValue::Quarter, 0))).unwrap();
+    let mut note = top;
+    for _ in 0..3 {
+        note = document.next_written(note).unwrap();
+    }
+    assert_eq!(note.measure, 1, "two rests, then the next measure of the same staff");
+    assert!(document.next_written(note).is_none());
+    document.append_measure().unwrap();
+    assert_eq!(document.next_written(note).unwrap().measure, 2);
+}

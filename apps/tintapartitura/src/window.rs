@@ -8,6 +8,7 @@ use craft_notation::{NoteRef, NoteValue, PitchChange, Step};
 use craft_settings::SettingsStore;
 use eframe::egui;
 
+use crate::new_score::{Answer, NewScoreDialog};
 use crate::shortcuts::ShortcutEditor;
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
@@ -49,6 +50,7 @@ struct Viewer {
     store: SettingsStore<Prefs>,
     keymap: Keymap,
     shortcuts: Option<ShortcutEditor>,
+    new_score: Option<NewScoreDialog>,
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
     sent: Option<mpsc::Receiver<Result<(), String>>>,
@@ -57,6 +59,7 @@ struct Viewer {
 enum Leave {
     Close,
     Open(PathBuf),
+    Show(Box<Document>),
 }
 
 struct PrintDialog {
@@ -98,6 +101,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 store,
                 keymap,
                 shortcuts: None,
+                new_score: None,
                 printing: None,
                 sent: None,
             };
@@ -156,7 +160,16 @@ impl Viewer {
 
     fn run(&mut self, ctx: &egui::Context, command: &str) {
         match command {
+            "file.new" => self.new_score = Some(NewScoreDialog::default()),
             "file.open" => self.choose_and_open(),
+            "measure.add" => {
+                let result = self.document.as_mut().map(Document::append_measure);
+                self.edited(result);
+            }
+            "measure.remove" => {
+                let result = self.document.as_mut().map(Document::remove_last_measure);
+                self.edited(result);
+            }
             "file.save" => {
                 self.save(false);
             }
@@ -269,6 +282,35 @@ impl Viewer {
         }
     }
 
+    /// Puts a new score in the window, ready for the first note.
+    fn show_new(&mut self, document: Document) {
+        let first = document.neighbour(None, true);
+        self.document = Some(document);
+        self.path = None;
+        self.message.clear();
+        self.select(first);
+        self.reveal = true;
+        self.redraw();
+    }
+
+    fn new_score_dialog(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &mut self.new_score else { return };
+        match dialog.show(ctx, self.lang) {
+            Answer::Open => {}
+            Answer::Cancel => self.new_score = None,
+            Answer::Create(xml) => {
+                self.new_score = None;
+                match Document::new_score(xml) {
+                    Ok(document) if self.document.as_ref().is_some_and(Document::is_modified) => {
+                        self.asking = Some(Leave::Show(Box::new(document)));
+                    }
+                    Ok(document) => self.show_new(document),
+                    Err(error) => self.message = error.to_string(),
+                }
+            }
+        }
+    }
+
     fn redraw(&mut self) {
         let count = self.document.as_ref().map_or(0, Document::page_count);
         self.pages = std::iter::repeat_with(|| None).take(count).collect();
@@ -299,7 +341,7 @@ impl Viewer {
                 true
             }
             Some(Err(error)) => {
-                self.message = fill(self.lang, "Could not change the note: {error}", "error", &error.to_string());
+                self.message = fill(self.lang, "Could not change the score: {error}", "error", &error.to_string());
                 false
             }
             None => false,
@@ -325,19 +367,32 @@ impl Viewer {
 
     fn write(&mut self, step: Step) {
         if self.typed {
-            let Some(document) = &self.document else { return };
-            // At the last note there is nowhere further to write.
-            let Some(next) = document.neighbour(self.selected, true) else {
+            let Some(from) = self.selected else { return };
+            let Some(document) = &mut self.document else { return };
+            // Writing past the last measure adds one.
+            if document.next_written(from).is_none() {
+                let result = document.append_measure();
+                if !self.edited(Some(result)) {
+                    return;
+                }
+            }
+            let Some(next) = self.document.as_ref().and_then(|d| d.next_written(from)) else {
                 return;
             };
             self.selected = Some(next);
             self.typed = false;
         }
-        let result = match (&mut self.document, self.selected) {
-            (Some(document), Some(note)) => Some(document.write(note, step, self.pen)),
-            _ => None,
+        let (Some(document), Some(note)) = (&mut self.document, self.selected) else {
+            return;
         };
-        if self.edited(result) {
+        // An empty measure is written in quarters until a length is chosen, not filled whole.
+        let empty = document.name_of(note).is_some_and(|n| n.rest && n.length.is_none());
+        let pen = self.pen.or(empty.then_some((NoteValue::Quarter, 0)));
+        let mut result = document.write(note, step, pen);
+        if result.is_err() && self.pen.is_none() && empty {
+            result = document.write(note, step, None);
+        }
+        if self.edited(Some(result)) {
             self.typed = true;
             let name = self.selected.and_then(|n| self.document.as_ref()?.name_of(n));
             self.pen = name.and_then(|n| n.length);
@@ -383,12 +438,15 @@ impl Viewer {
     /// Writes the score; `false` if it was not saved.
     fn save(&mut self, ask: bool) -> bool {
         let Some(document) = &mut self.document else { return false };
-        let path = if ask {
+        // A new score has no file yet.
+        let path = if ask || self.path.is_none() {
+            let untitled = format!("{}.musicxml", document.title.replace(['/', '\\', ':'], "-"));
             let name = self
                 .path
                 .as_ref()
                 .and_then(|p| p.file_name())
-                .map(|n| n.to_string_lossy().into_owned());
+                .map(|n| n.to_string_lossy().into_owned())
+                .or(Some(untitled));
             let extension = self
                 .path
                 .as_ref()
@@ -442,6 +500,7 @@ impl Viewer {
         } else if (save && self.save(false)) || discard {
             match self.asking.take() {
                 Some(Leave::Open(path)) => self.load(path),
+                Some(Leave::Show(document)) => self.show_new(*document),
                 Some(Leave::Close) => {
                     self.closing = true;
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -574,7 +633,7 @@ impl Viewer {
             };
         }
         // Keys belong to a dialog while it is open.
-        if self.printing.is_some() || self.shortcuts.is_some() || self.asking.is_some() {
+        if self.printing.is_some() || self.shortcuts.is_some() || self.new_score.is_some() || self.asking.is_some() {
             return;
         }
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
@@ -598,6 +657,9 @@ impl Viewer {
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
         ui.horizontal_wrapped(|ui| {
+            if ui.button(tr(lang, "New score…")).clicked() {
+                self.run(ui.ctx(), "file.new");
+            }
             if ui.button(tr(lang, "Open…")).clicked() {
                 self.choose_and_open();
             }
@@ -670,6 +732,8 @@ impl Viewer {
             ui.menu_button(tr(lang, "Settings"), |ui| {
                 for (command, label) in [
                     ("file.save_as", "Save As…"),
+                    ("measure.add", "Add measure"),
+                    ("measure.remove", "Remove last measure"),
                     ("app.shortcuts", "Keyboard Shortcuts…"),
                     ("app.export_settings", "Export Settings…"),
                     ("app.import_settings", "Import Settings…"),
@@ -732,7 +796,7 @@ impl Viewer {
 
     fn sheets(&mut self, ui: &mut egui::Ui) {
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
-            ui.centered_and_justified(|ui| ui.label(tr(self.lang, "Open a MusicXML score, or drop one here.")));
+            ui.centered_and_justified(|ui| ui.label(tr(self.lang, "Create a new score, open a MusicXML file, or drop one here.")));
             return;
         };
         let (width, height) = document.page_size();
@@ -816,6 +880,7 @@ impl eframe::App for Viewer {
             self.note_bar(ui);
         });
         self.print_dialog(ui.ctx());
+        self.new_score_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
         self.unsaved_dialog(ui.ctx());
         let selection = self.selection_line();

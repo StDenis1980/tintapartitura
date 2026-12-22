@@ -3,18 +3,22 @@
 //! `tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT` changes notes. The three
 //! places count from 1, a rest counted as a note. `WHAT` is `step:N`, `half:N` or `octave:N` (how
 //! far up, negative down), `write:A`…`write:G`, `length:1|2|4|8|16|32` with `.` for a dot, or
-//! `delete`.
+//! `delete`. `--add-measures N` and `--remove-measures N` change the length at the end.
+//! `tintapartitura --new OUT [--instrument ID]… [--title T] [--composer C] [--key SHARPS]
+//! [--time 3/4] [--measures N]` writes an empty score; flats are a negative key.
 //! `--export-settings FILE` and `--import-settings FILE` move the settings to another computer.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod new_score;
 mod shortcuts;
 mod window;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use craft_notation::{NoteRef, NoteValue, PitchChange, Step};
-use tintapartitura::{Document, Error, Fonts, settings};
+use craft_i18n::Lang;
+use craft_notation::{INSTRUMENTS, NewScore, NoteRef, NoteValue, PitchChange, Step};
+use tintapartitura::{Document, Error, Fonts, settings, staff_names};
 
 fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
     let document = Document::open(score)?;
@@ -83,6 +87,53 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
     fields.next().is_none().then_some((note, change))
 }
 
+/// `--new OUT` with the options that follow it.
+fn new_score(out: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
+    let (mut instruments, mut title, mut composer) = (Vec::new(), String::new(), String::new());
+    let (mut fifths, mut meter, mut measures) = (0, (4, 4), 16);
+    for pair in args.chunks(2) {
+        let bad = || {
+            format!(
+                "cannot use {}",
+                pair.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ")
+            )
+        };
+        let [flag, value] = pair else { return Err(bad()) };
+        let value = value.to_str().ok_or_else(bad)?;
+        match flag.to_str() {
+            Some("--instrument") => {
+                let found = INSTRUMENTS.iter().find(|i| i.id == value);
+                let known = || INSTRUMENTS.iter().map(|i| i.id).collect::<Vec<_>>().join(", ");
+                instruments.push(found.ok_or_else(|| format!("no instrument {value}; there are: {}", known()))?);
+            }
+            Some("--title") => value.clone_into(&mut title),
+            Some("--composer") => value.clone_into(&mut composer),
+            Some("--key") => fifths = value.parse().map_err(|_| bad())?,
+            Some("--time") => {
+                let (beats, unit) = value.split_once('/').ok_or_else(bad)?;
+                meter = (beats.parse().map_err(|_| bad())?, unit.parse().map_err(|_| bad())?);
+            }
+            Some("--measures") => measures = value.parse().map_err(|_| bad())?,
+            _ => return Err(bad()),
+        }
+    }
+    if instruments.is_empty() {
+        instruments.extend(INSTRUMENTS.first());
+    }
+    let names = staff_names(Lang::EN, &instruments);
+    let xml = craft_notation::new_score(&NewScore {
+        title: &title,
+        composer: &composer,
+        parts: instruments.into_iter().zip(names).collect(),
+        fifths,
+        beats: meter.0,
+        beat_type: meter.1,
+        measures,
+    })
+    .ok_or("a score of this key, meter or size cannot be written")?;
+    Document::new_score(xml).and_then(|mut d| d.save(out)).map_err(|e| e.to_string())
+}
+
 /// `--change …` pairs followed by `--save OUT`.
 fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
     let usage = "usage: tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT";
@@ -101,6 +152,17 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Delete => document.delete(note),
                 }
                 .map_err(|e| format!("{}: {e}", value.display()))?;
+            }
+            Some(flag @ ("--add-measures" | "--remove-measures")) => {
+                let count: u32 = value.to_str().and_then(|v| v.parse().ok()).ok_or(usage)?;
+                for _ in 0..count {
+                    let done = if flag == "--add-measures" {
+                        document.append_measure()
+                    } else {
+                        document.remove_last_measure()
+                    };
+                    done.map_err(|e| e.to_string())?;
+                }
             }
             Some("--save") => out = Some(value),
             _ => return Err(usage.into()),
@@ -125,10 +187,12 @@ fn main() -> ExitCode {
         }
         [flag, out] if flag.as_os_str() == "--export-settings" => export_settings(out),
         [flag, file] if flag.as_os_str() == "--import-settings" => settings::import(&mut settings::open().0, file),
+        [flag, out, rest @ ..] if flag.as_os_str() == "--new" => new_score(out, rest),
         [score, rest @ ..]
             if rest
                 .first()
-                .is_some_and(|f| f.as_os_str() == "--change" || f.as_os_str() == "--save") =>
+                .and_then(|f| f.to_str())
+                .is_some_and(|f| ["--change", "--add-measures", "--remove-measures", "--save"].contains(&f)) =>
         {
             edit(score, rest)
         }

@@ -66,7 +66,8 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 36] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 39] = [
+    ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
     ("file.save_as", "Save As…", Some("Cmd+Shift+S")),
@@ -97,6 +98,8 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 36] = [
     ("note.length_32", "32nd note", Some("3")),
     ("note.dot", "Dot", Some(".")),
     ("note.delete", "Delete note", Some("Delete")),
+    ("measure.add", "Add measure", Some("Cmd+B")),
+    ("measure.remove", "Remove last measure", Some("Cmd+Shift+B")),
     ("view.zoom_in", "Zoom in", Some("Cmd+=")),
     ("view.zoom_out", "Zoom out", Some("Cmd+-")),
     ("view.actual_size", "Actual Size", Some("Cmd+0")),

@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
-use craft_notation::{Editor, NoteRef, NoteValue, PitchChange, Step};
+use craft_i18n::Lang;
+use craft_notation::{Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod settings;
@@ -99,6 +100,23 @@ fn lay_out(editor: &Editor) -> Result<(Options, Vec<Page>), Error> {
     Ok((options, pages))
 }
 
+/// The name of each staff in `lang`; players of the same instrument are numbered.
+pub fn staff_names(lang: Lang, parts: &[&'static Instrument]) -> Vec<String> {
+    parts
+        .iter()
+        .enumerate()
+        .map(|(i, instrument)| {
+            let name = text::tr(lang, instrument.name);
+            let same = |p: &&&Instrument| p.id == instrument.id;
+            if parts.iter().filter(same).count() > 1 {
+                format!("{name} {}", parts.iter().take(i).filter(same).count() + 1)
+            } else {
+                name.to_owned()
+            }
+        })
+        .collect()
+}
+
 /// A page as RGBA pixels, row by row.
 pub struct Raster {
     pub width: u32,
@@ -116,6 +134,8 @@ pub struct Document {
     editor: Editor,
     /// The file that was opened, until a copy of it has been put aside.
     unbacked: Option<PathBuf>,
+    /// A new score that no file holds yet.
+    unsaved: bool,
 }
 
 /// What a note is, for telling the user which one is selected.
@@ -152,7 +172,28 @@ impl Document {
             pages,
             editor,
             unbacked: None,
+            unsaved: false,
         })
+    }
+
+    /// A score that was just set up, as written by [`craft_notation::new_score`].
+    pub fn new_score(xml: String) -> Result<Self, Error> {
+        let mut document = Self::from_bytes(xml.into_bytes(), String::new())?;
+        document.title = document.editor.import().score.title.clone();
+        document.unsaved = true;
+        Ok(document)
+    }
+
+    /// Adds an empty measure at the end.
+    pub fn append_measure(&mut self) -> Result<(), Error> {
+        self.editor.append_measure()?;
+        self.laid_out_again()
+    }
+
+    /// Removes the last measure, if it holds no notes.
+    pub fn remove_last_measure(&mut self) -> Result<(), Error> {
+        self.editor.remove_last_measure()?;
+        self.laid_out_again()
     }
 
     pub fn change_pitch(&mut self, note: NoteRef, change: PitchChange) -> Result<(), Error> {
@@ -195,7 +236,7 @@ impl Document {
     }
 
     pub fn is_modified(&self) -> bool {
-        self.editor.is_modified()
+        self.unsaved || self.editor.is_modified()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -228,6 +269,7 @@ impl Document {
         }
         written?;
         self.editor.mark_saved();
+        self.unsaved = false;
         Ok(())
     }
 
@@ -250,19 +292,39 @@ impl Document {
         })
     }
 
-    /// The note after `from` (or before it) in its part, and the first one if nothing is chosen.
+    /// The note after `from` (or before it) on its staff, and the first one if nothing is chosen.
     pub fn neighbour(&self, from: Option<NoteRef>, forward: bool) -> Option<NoteRef> {
         let mut notes: Vec<NoteRef> = self.pages.iter().flat_map(|p| p.heads.iter().map(|h| h.note)).collect();
         let Some(from) = from else {
             return notes.into_iter().min_by_key(|n| (n.part, n.measure, n.note));
         };
-        notes.retain(|n| n.part == from.part);
+        let staff = self.line_of(from).map(|l| l.0);
+        notes.retain(|n| n.part == from.part && self.line_of(*n).map(|l| l.0) == staff);
         let order = |n: &NoteRef| (n.measure, n.note);
         if forward {
             notes.into_iter().filter(|n| order(n) > order(&from)).min_by_key(order)
         } else {
             notes.into_iter().filter(|n| order(n) < order(&from)).max_by_key(order)
         }
+    }
+
+    /// The note that writing goes on to after `from`: the next one of the same voice.
+    pub fn next_written(&self, from: NoteRef) -> Option<NoteRef> {
+        let line = self.line_of(from)?;
+        let mut note = from;
+        loop {
+            note = self.neighbour(Some(note), true)?;
+            if self.line_of(note).as_ref() == Some(&line) {
+                return Some(note);
+            }
+        }
+    }
+
+    /// The staff and voice a note is in.
+    fn line_of(&self, note: NoteRef) -> Option<(u8, String)> {
+        let measure = self.editor.import().score.parts.get(note.part)?.measures.get(note.measure)?;
+        let mut notes = measure.events.iter().flat_map(|e| std::iter::repeat_n(e, e.notes.len().max(1)));
+        notes.nth(note.note).map(|e| (e.staff, e.voice.clone()))
     }
 
     pub fn name_of(&self, note: NoteRef) -> Option<NoteName> {

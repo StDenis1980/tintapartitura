@@ -23,7 +23,12 @@ The first save over an opened file keeps the old one beside it with `.bak` added
 With a note or rest selected, type A–G to write notes one after another; 1, 2, 4, 8, 6 and 3 set
 a whole, half, quarter, eighth, 16th and 32nd (also for the note just typed), `.` adds a dot,
 Delete makes a rest. A longer note only takes rests, never other notes.
-Without a window: `--change PART:MEASURE:NOTE:WHAT … --save OUT` (see `--change` in `main.rs`).
+Ctrl+N (or "New score…") asks for title, composer, instruments, meter, key and number of measures
+on one page and starts at the first rest. Typing past the last measure adds one; Ctrl+B adds an
+empty measure and Ctrl+Shift+B removes the last one if it has no notes.
+
+Without a window: `--new OUT --instrument ID …` writes an empty score, `--add-measures N` and
+`--remove-measures N` change its length, and `--change PART:MEASURE:NOTE:WHAT … --save OUT` (see `--change` in `main.rs`).
 
 Ukrainian and Spanish come from a checkout of craft-i18n beside this repository, at the commit in
 `craft-i18n.rev`; without it the program builds in English.
