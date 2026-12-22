@@ -3,7 +3,7 @@
 //! `tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT` changes notes. The three
 //! places count from 1, a rest counted as a note. `WHAT` is `step:N`, `half:N` or `octave:N` (how
 //! far up, negative down), `write:A`…`write:G`, `length:1|2|4|8|16|32` with `.` for a dot, or
-//! `delete`. `--add-measures N` and `--remove-measures N` change the length at the end.
+//! `chord:A`…`chord:G`, `tie`, `rest`, `triplet` or `delete`. `--add-measures N` and `--remove-measures N` change the length at the end.
 //! `tintapartitura --new OUT [--instrument ID]… [--title T] [--composer C] [--key SHARPS]
 //! [--time 3/4] [--measures N]` writes an empty score; flats are a negative key.
 //! `--export-settings FILE` and `--import-settings FILE` move the settings to another computer.
@@ -40,6 +40,8 @@ enum Change {
     Delete,
     Chord(Step),
     Tie,
+    Rest,
+    Triplet,
 }
 
 fn letter(text: &str) -> Option<Step> {
@@ -68,6 +70,10 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
         Change::Delete
     } else if kind == "tie" {
         Change::Tie
+    } else if kind == "rest" {
+        Change::Rest
+    } else if kind == "triplet" {
+        Change::Triplet
     } else {
         let value = fields.next()?;
         let by = || value.parse::<i8>().ok();
@@ -161,6 +167,8 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Delete => document.delete(note),
                     Change::Chord(step) => document.add_to_chord(note, step).map(|_| ()),
                     Change::Tie => document.tie(note).map(|_| ()),
+                    Change::Rest => document.write_rest(note, None),
+                    Change::Triplet => document.triplet(note),
                 }
                 .map_err(|e| format!("{}: {e}", value.display()))?;
             }

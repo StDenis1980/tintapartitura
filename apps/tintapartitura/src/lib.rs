@@ -116,6 +116,8 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::CannotAdd => "a measure cannot be added to this score",
         EditError::NotEmpty => "only an empty last measure can be removed",
         EditError::NothingToTie => "a tie needs the same note or a rest right after this one",
+        EditError::NoTriplet => "a triplet cannot be made of this note",
+        EditError::TripletInUse => "a triplet with notes after its first one stays",
         _ => return error.to_string(),
     };
     text::tr(lang, text).to_owned()
@@ -169,6 +171,8 @@ pub struct NoteName {
     pub rest: bool,
     /// The written length; a rest that fills its measure may have none.
     pub length: Option<(NoteValue, u8)>,
+    /// One of a triplet or another group, whose length is not the plain one.
+    pub tuplet: bool,
 }
 
 impl Document {
@@ -245,6 +249,18 @@ impl Document {
         let to = self.editor.tie(note)?;
         self.laid_out_again()?;
         Ok(to)
+    }
+
+    /// See [`Editor::write_rest`].
+    pub fn write_rest(&mut self, note: NoteRef, length: Option<(NoteValue, u8)>) -> Result<(), Error> {
+        self.editor.write_rest(note, length)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::triplet`].
+    pub fn triplet(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.triplet(note)?;
+        self.laid_out_again()
     }
 
     pub fn delete(&mut self, note: NoteRef) -> Result<(), Error> {
@@ -434,6 +450,7 @@ impl Document {
             pitch,
             rest: found.is_none(),
             length: event.value.map(|v| (v, event.dots)),
+            tuplet: event.tuplet.is_some(),
         })
     }
 

@@ -30,6 +30,9 @@ empty measure and Ctrl+Shift+B removes the last one if it has no notes.
 Shift+A–G adds a note on top of the chord, and T ties the note to the next one (writing it first
 if a rest follows, also across the barline); T again takes the tie away.
 
+0 writes a rest. Ctrl+3 makes a triplet of the selected note (the note and two rests to type into);
+Ctrl+3 again joins it back while those two are rests.
+
 Without a window: `--new OUT --instrument ID …` writes an empty score, `--add-measures N` and
 `--remove-measures N` change its length, and `--change PART:MEASURE:NOTE:WHAT … --save OUT` (see `--change` in `main.rs`).
 

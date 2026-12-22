@@ -204,6 +204,8 @@ impl Viewer {
             "note.chord_a" => self.add_to_chord(Step::A),
             "note.chord_b" => self.add_to_chord(Step::B),
             "note.tie" => self.tie(),
+            "note.rest" => self.rest(),
+            "note.triplet" => self.triplet(),
             "note.dot" => self.dot(),
             "note.delete" => self.delete(),
             "file.save_pdf" => self.export(),
@@ -383,37 +385,90 @@ impl Viewer {
         }
     }
 
-    fn write(&mut self, step: Step) {
-        if self.typed {
-            let Some(from) = self.selected else { return };
-            let Some(document) = &mut self.document else { return };
-            // Writing past the last measure adds one.
-            if document.next_written(from).is_none() {
-                let result = document.append_measure();
-                if !self.edited(Some(result)) {
-                    return;
-                }
-            }
-            let Some(next) = self.document.as_ref().and_then(|d| d.next_written(from)) else {
-                return;
-            };
-            self.selected = Some(next);
-            self.typed = false;
+    /// After a note was typed, moves on to where the next one goes; `false` if there is
+    /// nowhere to go.
+    fn advance(&mut self) -> bool {
+        if !self.typed {
+            return true;
         }
-        let (Some(document), Some(note)) = (&mut self.document, self.selected) else {
-            return;
+        let (Some(from), Some(document)) = (self.selected, &mut self.document) else {
+            return false;
         };
-        // An empty measure is written in quarters until a length is chosen, not filled whole.
-        let empty = document.name_of(note).is_some_and(|n| n.rest && n.length.is_none());
-        let pen = self.pen.or(empty.then_some((NoteValue::Quarter, 0)));
-        let mut result = document.write(note, step, pen);
+        // Writing past the last measure adds one.
+        if document.next_written(from).is_none() {
+            let result = document.append_measure();
+            if !self.edited(Some(result)) {
+                return false;
+            }
+        }
+        let Some(next) = self.document.as_ref().and_then(|d| d.next_written(from)) else {
+            return false;
+        };
+        self.selected = Some(next);
+        self.typed = false;
+        true
+    }
+
+    /// The length to write with at `note`: the one in hand, or quarters in an empty measure,
+    /// which is not to be filled whole before a length is chosen.
+    fn length_at(&self, note: NoteRef) -> (Option<(NoteValue, u8)>, bool) {
+        let name = self.document.as_ref().and_then(|d| d.name_of(note));
+        let empty = name.is_some_and(|n| n.rest && n.length.is_none());
+        (self.pen.or(empty.then_some((NoteValue::Quarter, 0))), empty)
+    }
+
+    /// Something was typed at the selected note: the next letter goes after it.
+    fn entered(&mut self) {
+        self.typed = true;
+        let name = self.selected.and_then(|n| self.document.as_ref()?.name_of(n));
+        // A triplet's notes are thirds; what follows it keeps the length in hand.
+        if let Some(name) = name.filter(|n| !n.tuplet) {
+            self.pen = name.length;
+        }
+    }
+
+    fn write(&mut self, step: Step) {
+        if !self.advance() {
+            return;
+        }
+        let Some(note) = self.selected else { return };
+        let (length, empty) = self.length_at(note);
+        let Some(document) = &mut self.document else { return };
+        let mut result = document.write(note, step, length);
         if result.is_err() && self.pen.is_none() && empty {
             result = document.write(note, step, None);
         }
         if self.edited(Some(result)) {
-            self.typed = true;
-            let name = self.selected.and_then(|n| self.document.as_ref()?.name_of(n));
-            self.pen = name.and_then(|n| n.length);
+            self.entered();
+        }
+    }
+
+    fn rest(&mut self) {
+        if !self.advance() {
+            return;
+        }
+        let Some(note) = self.selected else { return };
+        let (length, _) = self.length_at(note);
+        let result = self.document.as_mut().map(|d| d.write_rest(note, length));
+        if self.edited(result) {
+            self.entered();
+        }
+    }
+
+    fn triplet(&mut self) {
+        let Some(note) = self.selected else { return };
+        let (length, empty) = self.length_at(note);
+        // Of an empty measure, the triplet takes one beat rather than all of it.
+        if let (true, Some((value, dots)), Some(document)) = (empty, length, &mut self.document) {
+            let result = document.set_length(note, value, dots);
+            if !self.edited(Some(result)) {
+                return;
+            }
+        }
+        let result = self.document.as_mut().map(|d| d.triplet(note));
+        if self.edited(result) {
+            // A note stays as the first of the three, so typing goes on to the second.
+            self.typed = self.document.as_ref().and_then(|d| d.name_of(note)).is_some_and(|n| !n.rest);
         }
     }
 
@@ -450,9 +505,7 @@ impl Viewer {
             self.selected = Some(to);
         }
         if self.edited(result.map(|r| r.map(|_| ()))) {
-            self.typed = true;
-            let name = self.selected.and_then(|n| self.document.as_ref()?.name_of(n));
-            self.pen = name.and_then(|n| n.length);
+            self.entered();
         }
     }
 
@@ -820,6 +873,11 @@ impl Viewer {
             }
             if self.note_button(ui, "note.dot", "•", name.length.is_some_and(|l| l.1 > 0)) {
                 command = Some("note.dot");
+            }
+            for (id, label) in [("note.rest", tr(lang, "Rest")), ("note.triplet", tr(lang, "Triplet"))] {
+                if self.note_button(ui, id, label, id == "note.triplet" && name.tuplet) {
+                    command = Some(id);
+                }
             }
             ui.separator();
             for (id, label) in [("note.sharpen", "♯ +"), ("note.flatten", "♭ −")] {
