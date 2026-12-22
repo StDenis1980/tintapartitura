@@ -1,7 +1,9 @@
 //! `tintapartitura [SCORE]` opens the window; `tintapartitura SCORE --pdf OUT.pdf` writes a PDF
 //! without one; `tintapartitura SCORE --print [PRINTER]` prints it.
-//! `tintapartitura SCORE --change PART:MEASURE:NOTE:step|half|octave:N … --save OUT` changes notes;
-//! the three places count from 1, rests left out, and `N` is how far up (negative: down).
+//! `tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT` changes notes. The three
+//! places count from 1, a rest counted as a note. `WHAT` is `step:N`, `half:N` or `octave:N` (how
+//! far up, negative down), `write:A`…`write:G`, `length:1|2|4|8|16|32` with `.` for a dot, or
+//! `delete`.
 //! `--export-settings FILE` and `--import-settings FILE` move the settings to another computer.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -11,7 +13,7 @@ mod window;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use craft_notation::{NoteRef, PitchChange};
+use craft_notation::{NoteRef, NoteValue, PitchChange, Step};
 use tintapartitura::{Document, Error, Fonts, settings};
 
 fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
@@ -27,7 +29,14 @@ fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> 
     Document::open(score)?.print(&Fonts::load()?, printer, 1)
 }
 
-fn parse_change(text: &str) -> Option<(NoteRef, PitchChange)> {
+enum Change {
+    Pitch(PitchChange),
+    Write(Step),
+    Length(NoteValue, u8),
+    Delete,
+}
+
+fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
     let mut fields = text.split(':');
     let mut place = || fields.next()?.parse::<usize>().ok()?.checked_sub(1);
     let note = NoteRef {
@@ -36,19 +45,47 @@ fn parse_change(text: &str) -> Option<(NoteRef, PitchChange)> {
         note: place()?,
     };
     let kind = fields.next()?;
-    let by: i8 = fields.next()?.parse().ok()?;
-    let change = match kind {
-        "step" => PitchChange::Step(by),
-        "half" => PitchChange::Semitone(by),
-        "octave" => PitchChange::Octave(by),
-        _ => return None,
+    let change = if kind == "delete" {
+        Change::Delete
+    } else {
+        let value = fields.next()?;
+        let by = || value.parse::<i8>().ok();
+        match kind {
+            "step" => Change::Pitch(PitchChange::Step(by()?)),
+            "half" => Change::Pitch(PitchChange::Semitone(by()?)),
+            "octave" => Change::Pitch(PitchChange::Octave(by()?)),
+            "write" => Change::Write(match value {
+                "C" => Step::C,
+                "D" => Step::D,
+                "E" => Step::E,
+                "F" => Step::F,
+                "G" => Step::G,
+                "A" => Step::A,
+                "B" => Step::B,
+                _ => return None,
+            }),
+            "length" => {
+                let plain = value.trim_end_matches('.');
+                let length = match plain {
+                    "1" => NoteValue::Whole,
+                    "2" => NoteValue::Half,
+                    "4" => NoteValue::Quarter,
+                    "8" => NoteValue::Eighth,
+                    "16" => NoteValue::N16,
+                    "32" => NoteValue::N32,
+                    _ => return None,
+                };
+                Change::Length(length, u8::try_from(value.len() - plain.len()).ok()?)
+            }
+            _ => return None,
+        }
     };
     fields.next().is_none().then_some((note, change))
 }
 
 /// `--change …` pairs followed by `--save OUT`.
 fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
-    let usage = "usage: tintapartitura SCORE --change PART:MEASURE:NOTE:step|half|octave:N … --save OUT";
+    let usage = "usage: tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT";
     let mut document = Document::open(score).map_err(|e| e.to_string())?;
     let mut pairs = args.chunks_exact(2);
     let mut out = None;
@@ -57,9 +94,13 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
         match flag.to_str() {
             Some("--change") => {
                 let (note, change) = value.to_str().and_then(parse_change).ok_or(usage)?;
-                document
-                    .change_pitch(note, change)
-                    .map_err(|e| format!("{}: {e}", value.display()))?;
+                match change {
+                    Change::Pitch(change) => document.change_pitch(note, change),
+                    Change::Write(step) => document.write(note, step, None),
+                    Change::Length(length, dots) => document.set_length(note, length, dots),
+                    Change::Delete => document.delete(note),
+                }
+                .map_err(|e| format!("{}: {e}", value.display()))?;
             }
             Some("--save") => out = Some(value),
             _ => return Err(usage.into()),

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use craft_keymap::{CommandRef, Keymap};
-use craft_notation::{NoteRef, PitchChange};
+use craft_notation::{NoteRef, NoteValue, PitchChange, Step};
 use craft_settings::SettingsStore;
 use eframe::egui;
 
@@ -15,6 +15,15 @@ use tintapartitura::{Document, Fonts};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
+/// The lengths on the note bar: the command, the value, and what the button says.
+const LENGTHS: [(&str, NoteValue, &str); 6] = [
+    ("note.length_1", NoteValue::Whole, "1"),
+    ("note.length_2", NoteValue::Half, "1/2"),
+    ("note.length_4", NoteValue::Quarter, "1/4"),
+    ("note.length_8", NoteValue::Eighth, "1/8"),
+    ("note.length_16", NoteValue::N16, "1/16"),
+    ("note.length_32", NoteValue::N32, "1/32"),
+];
 
 struct Viewer {
     fonts: Result<Fonts, String>,
@@ -22,6 +31,10 @@ struct Viewer {
     /// Where the open score was read from, and where Save writes.
     path: Option<PathBuf>,
     selected: Option<NoteRef>,
+    /// The selected note has just been written, so the next letter goes to the one after it.
+    typed: bool,
+    /// The length notes are written with while typing goes on.
+    pen: Option<(NoteValue, u8)>,
     /// Bring the selected note into view on the next frame.
     reveal: bool,
     /// What to do once the question about unsaved changes is answered.
@@ -73,6 +86,8 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 document: None,
                 path: None,
                 selected: None,
+                typed: false,
+                pen: None,
                 reveal: false,
                 asking: None,
                 closing: false,
@@ -158,6 +173,15 @@ impl Viewer {
             "note.octave_down" => self.change(PitchChange::Octave(-1)),
             "note.sharpen" => self.change(PitchChange::Semitone(1)),
             "note.flatten" => self.change(PitchChange::Semitone(-1)),
+            "note.write_c" => self.write(Step::C),
+            "note.write_d" => self.write(Step::D),
+            "note.write_e" => self.write(Step::E),
+            "note.write_f" => self.write(Step::F),
+            "note.write_g" => self.write(Step::G),
+            "note.write_a" => self.write(Step::A),
+            "note.write_b" => self.write(Step::B),
+            "note.dot" => self.dot(),
+            "note.delete" => self.delete(),
             "file.save_pdf" => self.export(),
             "file.print" => self.show_print(),
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
@@ -166,7 +190,11 @@ impl Viewer {
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
             "app.import_settings" => self.import_settings(ctx),
-            _ => {}
+            _ => {
+                if let Some(&(_, value, _)) = LENGTHS.iter().find(|l| l.0 == command) {
+                    self.set_length(value, 0);
+                }
+            }
         }
     }
 
@@ -234,7 +262,7 @@ impl Viewer {
                 };
                 self.document = Some(document);
                 self.path = Some(path);
-                self.selected = None;
+                self.select(None);
                 self.redraw();
             }
             Err(error) => self.message = fill(self.lang, "Could not open the file: {error}", "error", &error.to_string()),
@@ -247,23 +275,98 @@ impl Viewer {
     }
 
     fn change(&mut self, change: PitchChange) {
-        let (Some(document), Some(note)) = (&mut self.document, self.selected) else {
-            return;
+        let result = match (&mut self.document, self.selected) {
+            (Some(document), Some(note)) => Some(document.change_pitch(note, change)),
+            _ => None,
         };
-        match document.change_pitch(note, change) {
-            Ok(()) => {
+        self.edited(result);
+    }
+
+    /// Lays the pages out again after an edit, or says why it could not be made.
+    fn edited(&mut self, result: Option<Result<(), tintapartitura::Error>>) -> bool {
+        match result {
+            Some(Ok(())) => {
                 self.message.clear();
                 self.reveal = true;
                 self.redraw();
+                // A note that left its chord may have been the last of its measure.
+                if self
+                    .selected
+                    .is_some_and(|n| self.document.as_ref().is_none_or(|d| d.name_of(n).is_none()))
+                {
+                    self.selected = None;
+                }
+                true
             }
-            Err(error) => self.message = fill(self.lang, "Could not change the note: {error}", "error", &error.to_string()),
+            Some(Err(error)) => {
+                self.message = fill(self.lang, "Could not change the note: {error}", "error", &error.to_string());
+                false
+            }
+            None => false,
         }
+    }
+
+    fn set_length(&mut self, value: NoteValue, dots: u8) {
+        let result = match (&mut self.document, self.selected) {
+            (Some(document), Some(note)) => Some(document.set_length(note, value, dots)),
+            _ => None,
+        };
+        if self.edited(result) {
+            self.pen = Some((value, dots));
+        }
+    }
+
+    fn dot(&mut self) {
+        let name = self.selected.and_then(|n| self.document.as_ref()?.name_of(n));
+        if let Some((value, dots)) = name.and_then(|n| n.length) {
+            self.set_length(value, u8::from(dots == 0));
+        }
+    }
+
+    fn write(&mut self, step: Step) {
+        if self.typed {
+            let Some(document) = &self.document else { return };
+            // At the last note there is nowhere further to write.
+            let Some(next) = document.neighbour(self.selected, true) else {
+                return;
+            };
+            self.selected = Some(next);
+            self.typed = false;
+        }
+        let result = match (&mut self.document, self.selected) {
+            (Some(document), Some(note)) => Some(document.write(note, step, self.pen)),
+            _ => None,
+        };
+        if self.edited(result) {
+            self.typed = true;
+            let name = self.selected.and_then(|n| self.document.as_ref()?.name_of(n));
+            self.pen = name.and_then(|n| n.length);
+        }
+    }
+
+    fn delete(&mut self) {
+        let result = match (&mut self.document, self.selected) {
+            (Some(document), Some(note)) => Some(document.delete(note)),
+            _ => None,
+        };
+        self.edited(result);
+        self.typed = false;
+    }
+
+    /// The selection moved by other means than typing.
+    fn select(&mut self, note: Option<NoteRef>) {
+        self.selected = note;
+        self.typed = false;
+        self.pen = None;
     }
 
     fn history(&mut self, forward: bool) {
         let Some(document) = &mut self.document else { return };
         match if forward { document.redo() } else { document.undo() } {
-            Ok(true) => self.redraw(),
+            Ok(true) => {
+                self.typed = false;
+                self.redraw();
+            }
             Ok(false) => {}
             Err(error) => self.message = error.to_string(),
         }
@@ -272,8 +375,8 @@ impl Viewer {
     fn step_selection(&mut self, forward: bool) {
         let Some(document) = &self.document else { return };
         if let Some(note) = document.neighbour(self.selected, forward) {
-            self.selected = Some(note);
             self.reveal = true;
+            self.select(Some(note));
         }
     }
 
@@ -475,7 +578,10 @@ impl Viewer {
             return;
         }
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
-            self.selected = None;
+            self.select(None);
+        }
+        if ui.input(|input| input.key_pressed(egui::Key::Backspace)) && self.selected.is_some() {
+            self.delete();
         }
         if let Some(command) = self.pressed(ui) {
             self.run(ui.ctx(), command);
@@ -577,6 +683,53 @@ impl Viewer {
         });
     }
 
+    /// What can be done with the selected note, each button saying its key.
+    fn note_bar(&mut self, ui: &mut egui::Ui) {
+        let lang = self.lang;
+        let Some(name) = self.selected.and_then(|n| self.document.as_ref()?.name_of(n)) else {
+            return;
+        };
+        let mut command = None;
+        ui.horizontal_wrapped(|ui| {
+            for (id, value, label) in LENGTHS {
+                let chosen = name.length.is_some_and(|l| l.0 == value);
+                if self.note_button(ui, id, label, chosen) {
+                    command = Some(id);
+                }
+            }
+            if self.note_button(ui, "note.dot", "•", name.length.is_some_and(|l| l.1 > 0)) {
+                command = Some("note.dot");
+            }
+            ui.separator();
+            for (id, label) in [("note.sharpen", "♯ +"), ("note.flatten", "♭ −")] {
+                if !name.rest && self.note_button(ui, id, label, false) {
+                    command = Some(id);
+                }
+            }
+            if !name.rest && self.note_button(ui, "note.delete", tr(lang, "Delete note"), false) {
+                command = Some("note.delete");
+            }
+            ui.separator();
+            ui.label(tr(lang, "Type A–G to write notes."));
+        });
+        if let Some(command) = command {
+            self.run(ui.ctx(), command);
+        }
+    }
+
+    fn note_button(&self, ui: &mut egui::Ui, command: &str, label: &str, chosen: bool) -> bool {
+        let Some(&(_, english, _)) = COMMANDS.iter().find(|c| c.0 == command) else {
+            return false;
+        };
+        let binding = self.keymap.bindings(&CommandRef::new(command));
+        let key = binding.first().map(|b| b.trigger.chord.to_string());
+        let name = tr(self.lang, english);
+        let tip = key.map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"));
+        let response = ui.add(egui::Button::selectable(chosen, label)).on_hover_text(&tip);
+        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, &tip));
+        response.clicked()
+    }
+
     fn sheets(&mut self, ui: &mut egui::Ui) {
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
             ui.centered_and_justified(|ui| ui.label(tr(self.lang, "Open a MusicXML score, or drop one here.")));
@@ -634,14 +787,18 @@ impl Viewer {
             });
         });
         if let Some(note) = clicked {
-            self.selected = note;
+            self.select(note);
         }
     }
 
     /// Says which note is chosen, on screen and to a screen reader.
     fn selection_line(&self) -> Option<String> {
         let name = self.document.as_ref()?.name_of(self.selected?)?;
-        let line = fill(self.lang, "Note {pitch}", "pitch", &name.pitch);
+        let line = if name.rest {
+            tr(self.lang, "Rest").to_owned()
+        } else {
+            fill(self.lang, "Note {pitch}", "pitch", &name.pitch)
+        };
         let line = format!("{line}, {}", fill(self.lang, "measure {n}", "n", &name.measure));
         Some(if name.part.is_empty() {
             line
@@ -654,7 +811,10 @@ impl Viewer {
 impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.commands(ui);
-        egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
+        egui::Panel::top("toolbar").show(ui, |ui| {
+            self.toolbar(ui);
+            self.note_bar(ui);
+        });
         self.print_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
         self.unsaved_dialog(ui.ctx());

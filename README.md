@@ -20,7 +20,10 @@ Click a note to select it. ← and → move between notes, ↑ and ↓ change th
 Ctrl with ↑ ↓ by an octave, Alt with ↑ ↓ by a half step, Esc deselects. Ctrl+Z undoes, Ctrl+S saves.
 Saving changes only the pitches and accidentals you edited; the rest of the file stays as it was.
 The first save over an opened file keeps the old one beside it with `.bak` added to its name.
-Without a window: `--change PART:MEASURE:NOTE:step|half|octave:N … --save OUT`.
+With a note or rest selected, type A–G to write notes one after another; 1, 2, 4, 8, 6 and 3 set
+a whole, half, quarter, eighth, 16th and 32nd (also for the note just typed), `.` adds a dot,
+Delete makes a rest. A longer note only takes rests, never other notes.
+Without a window: `--change PART:MEASURE:NOTE:WHAT … --save OUT` (see `--change` in `main.rs`).
 
 Ukrainian and Spanish come from a checkout of craft-i18n beside this repository, at the commit in
 `craft-i18n.rev`; without it the program builds in English.
