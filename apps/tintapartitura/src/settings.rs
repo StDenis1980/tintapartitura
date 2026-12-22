@@ -27,6 +27,10 @@ pub struct General {
     /// Whether the parts panel and the properties panel are shown.
     pub parts_panel: bool,
     pub properties_panel: bool,
+    /// Whether the row of note keys under the score is shown.
+    pub key_strip: bool,
+    /// Whether the score is shown on one line instead of pages.
+    pub strip: bool,
 }
 
 impl Default for General {
@@ -38,6 +42,8 @@ impl Default for General {
             mode: String::new(),
             parts_panel: true,
             properties_panel: true,
+            key_strip: true,
+            strip: false,
         }
     }
 }
@@ -76,7 +82,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 61] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 64] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
@@ -123,6 +129,9 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 61] = [
     ("view.zoom_in", "Zoom in", Some("Cmd+=")),
     ("view.zoom_out", "Zoom out", Some("Cmd+-")),
     ("view.actual_size", "Actual Size", Some("Cmd+0")),
+    ("view.page", "Show pages", None),
+    ("view.strip", "Show as one line", None),
+    ("view.keys", "Note keys", None),
     ("view.parts", "Parts panel", None),
     ("view.properties", "Properties panel", None),
     ("view.theme.violet", "Theme: Violet", None),

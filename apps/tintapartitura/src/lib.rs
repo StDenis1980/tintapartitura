@@ -106,6 +106,8 @@ pub fn describe(lang: Lang, error: &Error) -> String {
     let text = match edit {
         EditError::Encoding => "only UTF-8 files can be edited",
         EditError::NoNote => "there is no such note",
+        EditError::CannotAddPart => "an instrument cannot be added to this score",
+        EditError::OnlyPart => "a score keeps at least one instrument",
         EditError::Unpitched => "an unpitched note has no pitch to change",
         EditError::Tablature => "a tablature note would no longer match its string and fret",
         EditError::OutOfRange => "the note cannot go further that way",
@@ -154,6 +156,8 @@ pub struct Document {
     pub skipped: Vec<String>,
     options: Options,
     pages: Vec<Page>,
+    /// The score on one line, while it is shown so; printing still uses the pages.
+    strip: Option<(Options, Page)>,
     editor: Editor,
     /// The file that was opened, until a copy of it has been put aside.
     unbacked: Option<PathBuf>,
@@ -195,6 +199,7 @@ impl Document {
             skipped,
             options,
             pages,
+            strip: None,
             editor,
             unbacked: None,
             unsaved: false,
@@ -207,6 +212,55 @@ impl Document {
         document.title = document.editor.import().score.title.clone();
         document.unsaved = true;
         Ok(document)
+    }
+
+    /// Adds a part for `instrument` under the others, named in `lang`.
+    pub fn add_instrument(&mut self, instrument: &'static Instrument, lang: Lang) -> Result<(), Error> {
+        let name = text::tr(lang, instrument.name);
+        let taken = self.parts();
+        // A second player of an instrument is numbered.
+        let numbered = (2..).map(|n| format!("{name} {n}"));
+        let free = std::iter::once(name.to_owned())
+            .chain(numbered)
+            .find(|n| !taken.contains(n))
+            .unwrap_or_else(|| name.to_owned());
+        self.editor.add_part(instrument, &free)?;
+        self.laid_out_again()
+    }
+
+    /// Takes a part out with its notes; the only one stays.
+    pub fn remove_instrument(&mut self, part: usize) -> Result<(), Error> {
+        self.editor.remove_part(part)?;
+        self.laid_out_again()
+    }
+
+    /// Shows the score on one line, or on its pages.
+    pub fn set_strip(&mut self, strip: bool) -> Result<(), Error> {
+        self.strip = if strip { Some(self.laid_in_a_line()?) } else { None };
+        Ok(())
+    }
+
+    pub fn is_strip(&self) -> bool {
+        self.strip.is_some()
+    }
+
+    fn laid_in_a_line(&self) -> Result<(Options, Page), Error> {
+        let (page, options) = craft_engrave::engrave_strip(&self.editor.import().score, &self.options)?;
+        Ok((options, page))
+    }
+
+    /// The width of one drawn piece of the line, in staff spaces: the line is drawn in
+    /// pieces so that no picture is larger than a graphics card takes.
+    const PIECE: f32 = 240.0;
+
+    /// The piece of the line or the page that a place on the line or page is in, and the
+    /// place within it.
+    fn piece(&self, page: usize, x: f32) -> (usize, f32) {
+        if self.strip.is_none() {
+            return (page, x);
+        }
+        let piece = (x / Self::PIECE).floor().max(0.0);
+        (piece as usize, x - piece * Self::PIECE)
     }
 
     /// Adds an empty measure at the end.
@@ -283,6 +337,9 @@ impl Document {
 
     fn laid_out_again(&mut self) -> Result<(), Error> {
         (self.options, self.pages) = lay_out(&self.editor)?;
+        if self.strip.is_some() {
+            self.strip = Some(self.laid_in_a_line()?);
+        }
         Ok(())
     }
 
@@ -327,8 +384,14 @@ impl Document {
     /// The note whose head is at or next to the point, in the units of [`Document::page_size`].
     pub fn note_at(&self, page: usize, x: f32, y: f32) -> Option<NoteRef> {
         let unit = self.unit();
-        let (x, y) = (x / unit, y / unit);
-        let heads = &self.pages.get(page)?.heads;
+        let (mut x, y) = (x / unit, y / unit);
+        let heads = match &self.strip {
+            Some((_, line)) => {
+                x += page as f32 * Self::PIECE;
+                &line.heads
+            }
+            None => &self.pages.get(page)?.heads,
+        };
         let far = |head: &&craft_engrave::Head| (head.x - x).powi(2) + (head.y - y).powi(2);
         let nearest = heads.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
         (far(&nearest) <= 1.5).then_some(nearest.note)
@@ -337,9 +400,14 @@ impl Document {
     /// The page a note is on and the middle of its head there.
     pub fn place_of(&self, note: NoteRef) -> Option<(usize, f32, f32)> {
         let unit = self.unit();
-        self.pages.iter().enumerate().find_map(|(index, page)| {
+        let shown = match &self.strip {
+            Some((_, line)) => std::slice::from_ref(line),
+            None => &self.pages,
+        };
+        shown.iter().enumerate().find_map(|(index, page)| {
             let head = page.heads.iter().find(|h| h.note == note)?;
-            Some((index, head.x * unit, head.y * unit))
+            let (index, x) = self.piece(index, head.x);
+            Some((index, x * unit, head.y * unit))
         })
     }
 
@@ -493,20 +561,31 @@ impl Document {
     }
 
     pub fn page_count(&self) -> usize {
-        self.pages.len()
+        match &self.strip {
+            Some((options, _)) => (options.width / Self::PIECE).ceil() as usize,
+            None => self.pages.len(),
+        }
     }
 
     /// The page's size in points of 1/96 inch, the unit of zoom 1.
     pub fn page_size(&self) -> (f32, f32) {
-        (self.options.width * self.unit(), self.options.height * self.unit())
+        let (width, height) = match &self.strip {
+            Some((options, _)) => (Self::PIECE, options.height),
+            None => (self.options.width, self.options.height),
+        };
+        (width * self.unit(), height * self.unit())
     }
 
     /// Draws page `index` at `scale` pixels to a point of [`Document::page_size`].
     pub fn draw(&self, index: usize, scale: f32, fonts: &Fonts) -> Result<Raster, Error> {
-        let page = self.pages.get(index).ok_or(Error::Draw)?;
+        let (options, page) = match &self.strip {
+            Some((options, line)) if index < self.page_count() => (options, line),
+            Some(_) => return Err(Error::Draw),
+            None => (&self.options, self.pages.get(index).ok_or(Error::Draw)?),
+        };
         let svg = craft_engrave::to_svg(
             page,
-            &self.options,
+            options,
             &SvgOptions {
                 font: None,
                 font_family: MUSIC_FAMILY,
@@ -517,11 +596,24 @@ impl Document {
             ..usvg::Options::default()
         };
         let tree = usvg::Tree::from_str(&svg, &parse).map_err(|_| Error::Draw)?;
+        // A page is the whole picture; a piece of the line is a window into it.
+        let (wide, high) = self.page_size();
         let size = tree.size();
-        let scale = scale.min(MAX_SIDE / size.width().max(size.height()));
-        let (width, height) = ((size.width() * scale).ceil() as u32, (size.height() * scale).ceil() as u32);
+        let fit = wide
+            / if self.strip.is_some() {
+                Self::PIECE * self.unit()
+            } else {
+                size.width()
+            };
+        let left = if self.strip.is_some() { index as f32 * wide } else { 0.0 };
+        let scale = scale.min(MAX_SIDE / wide.max(high));
+        let (width, height) = ((wide * scale).ceil() as u32, (high * scale).ceil() as u32);
         let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(Error::Draw)?;
-        resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+        resvg::render(
+            &tree,
+            tiny_skia::Transform::from_scale(scale * fit, scale * fit).post_translate(-left * scale, 0.0),
+            &mut pixmap.as_mut(),
+        );
         Ok(Raster {
             width,
             height,

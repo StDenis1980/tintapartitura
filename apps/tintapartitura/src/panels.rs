@@ -1,7 +1,7 @@
 //! The panels beside the score: the parts and a map of the measures on the left, what is
 //! selected and the measure it is in on the right.
 
-use craft_notation::NoteValue;
+use craft_notation::{INSTRUMENTS, Instrument, NoteValue};
 use eframe::egui;
 
 use crate::new_score::key_label;
@@ -26,6 +26,7 @@ impl Viewer {
         let here = self.selected.map(|n| n.measure);
         let map = document.measures(part);
         let mut go = None;
+        let (mut add, mut remove) = (None, None);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             heading(ui, tr(lang, "Parts"));
             for (i, name) in parts.iter().enumerate() {
@@ -35,6 +36,19 @@ impl Viewer {
                     go = Some((i, here.unwrap_or(0)));
                 }
             }
+            if parts.len() > 1 && self.selected.is_some() {
+                let name = parts.get(part).map(String::as_str).unwrap_or_default();
+                if ui.button(fill(lang, "Remove “{name}”", "name", name)).clicked() {
+                    remove = Some(part);
+                }
+            }
+            ui.menu_button(tr(lang, "Add an instrument"), |ui| {
+                for instrument in &INSTRUMENTS {
+                    if ui.button(tr(lang, instrument.name)).clicked() {
+                        add = Some(instrument);
+                    }
+                }
+            });
             heading(ui, tr(lang, "Measure map"));
             egui::Grid::new("measure map").spacing([4.0, 4.0]).show(ui, |ui| {
                 for (i, (number, filled)) in map.iter().enumerate() {
@@ -62,6 +76,12 @@ impl Viewer {
                 }
             });
         });
+        if let Some(instrument) = add {
+            self.add_instrument(instrument);
+        }
+        if let Some(part) = remove {
+            self.remove_instrument(part);
+        }
         if let Some((part, measure)) = go {
             self.go_to(part, measure);
         }
@@ -141,6 +161,19 @@ impl Viewer {
         let response = ui.add(button).on_hover_text(&name);
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, &name));
         response.clicked()
+    }
+
+    fn add_instrument(&mut self, instrument: &'static Instrument) {
+        let lang = self.lang;
+        let result = self.document.as_mut().map(|d| d.add_instrument(instrument, lang));
+        self.edited(result);
+    }
+
+    fn remove_instrument(&mut self, part: usize) {
+        // Notes are counted within a part, so what was selected no longer names them.
+        self.select(None);
+        let result = self.document.as_mut().map(|d| d.remove_instrument(part));
+        self.edited(result);
     }
 
     /// Selects the start of a measure of a part.

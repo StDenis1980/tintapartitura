@@ -132,3 +132,29 @@ fn writing_goes_on_after_the_whole_chord() {
     let to = document.tie(first).unwrap();
     assert_eq!(to.measure, 1);
 }
+
+#[test]
+fn one_line_holds_the_same_notes_as_the_pages() {
+    let text = craft_notation::new_score(&craft_notation::NewScore {
+        title: "T",
+        composer: "",
+        parts: vec![(&craft_notation::INSTRUMENTS[0], "Piano".into())],
+        fifths: 0,
+        beats: 4,
+        beat_type: 4,
+        measures: 80,
+    })
+    .unwrap();
+    let mut document = tintapartitura::Document::from_bytes(text.into_bytes(), "T".into()).unwrap();
+    let last = document.first_in(0, 79).unwrap();
+    document.set_strip(true).unwrap();
+    assert!(document.page_count() > 1, "a long line is drawn in pieces");
+    let (piece, x, y) = document.place_of(last).unwrap();
+    assert!(x <= document.page_size().0);
+    assert_eq!(document.note_at(piece, x, y), Some(last));
+    document
+        .add_instrument(&craft_notation::INSTRUMENTS[2], craft_i18n::Lang::EN)
+        .unwrap();
+    assert!(document.is_strip(), "an edit keeps the view");
+    assert_eq!(document.parts().len(), 2);
+}

@@ -255,6 +255,10 @@ impl Viewer {
                 let mode = command.trim_start_matches("view.mode.").to_owned();
                 self.store.update(|prefs| prefs.general.mode = mode);
             }
+            "view.page" | "view.strip" => self.set_strip(command == "view.strip"),
+            "view.keys" => {
+                self.store.update(|prefs| prefs.general.key_strip = !prefs.general.key_strip);
+            }
             "view.parts" => {
                 self.store.update(|prefs| prefs.general.parts_panel = !prefs.general.parts_panel);
             }
@@ -340,6 +344,7 @@ impl Viewer {
                 self.document = Some(document);
                 self.path = Some(path);
                 self.select(None);
+                self.as_chosen();
                 self.redraw();
             }
             Err(error) => self.message = fill(self.lang, "Could not open the file: {error}", "error", &error.to_string()),
@@ -350,6 +355,7 @@ impl Viewer {
     fn show_new(&mut self, document: Document) {
         let first = document.neighbour(None, true);
         self.document = Some(document);
+        self.as_chosen();
         self.path = None;
         self.message.clear();
         self.select(first);
@@ -375,6 +381,15 @@ impl Viewer {
         }
     }
 
+    /// Shows a newly taken document as pages or as one line, as last chosen.
+    fn as_chosen(&mut self) {
+        let strip = self.store.get().general.strip;
+        let Some(document) = &mut self.document else { return };
+        if let Err(error) = document.set_strip(strip) {
+            self.message = tintapartitura::describe(self.lang, &error);
+        }
+    }
+
     fn redraw(&mut self) {
         let count = self.document.as_ref().map_or(0, Document::page_count);
         self.pages = std::iter::repeat_with(|| None).take(count).collect();
@@ -389,7 +404,7 @@ impl Viewer {
     }
 
     /// Lays the pages out again after an edit, or says why it could not be made.
-    fn edited(&mut self, result: Option<Result<(), tintapartitura::Error>>) -> bool {
+    pub fn edited(&mut self, result: Option<Result<(), tintapartitura::Error>>) -> bool {
         match result {
             Some(Ok(())) => {
                 self.message.clear();
@@ -785,6 +800,67 @@ impl Viewer {
         self.zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
     }
 
+    fn set_strip(&mut self, strip: bool) {
+        self.store.update(|prefs| prefs.general.strip = strip);
+        let Some(document) = &mut self.document else { return };
+        if let Err(error) = document.set_strip(strip) {
+            self.message = tintapartitura::describe(self.lang, &error);
+        }
+        self.redraw();
+        self.reveal = true;
+    }
+
+    /// Pages or one line, both named.
+    fn view_switch(&mut self, ui: &mut egui::Ui) {
+        let strip = self.document.as_ref().is_some_and(Document::is_strip);
+        let mut picked = None;
+        // Laid out from the right, so the second choice comes first.
+        for (command, chosen) in [("view.strip", strip), ("view.page", !strip)] {
+            let name = self.name_of_command(command);
+            if ui.selectable_label(chosen, name).clicked() && !chosen {
+                picked = Some(command);
+            }
+        }
+        if let Some(command) = picked {
+            self.run(ui.ctx(), command);
+        }
+        ui.separator();
+    }
+
+    /// The note keys as buttons, for the mouse and for learning the letters.
+    fn key_strip(&mut self, ui: &mut egui::Ui) {
+        let shift = ui.input(|i| i.modifiers.shift);
+        let mut picked = None;
+        ui.horizontal(|ui| {
+            for letter in ["c", "d", "e", "f", "g", "a", "b"] {
+                let command = format!("note.{}_{letter}", if shift { "chord" } else { "write" });
+                let name = self.name_of_command(&command);
+                let button = egui::Button::new(letter.to_uppercase()).min_size(egui::vec2(36.0, 32.0));
+                let enabled = self.selected.is_some();
+                let response = ui.add_enabled(enabled, button).on_hover_text(&name);
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
+                if response.clicked() {
+                    picked = Some(command);
+                }
+            }
+            ui.separator();
+            for (command, sign) in [("note.delete", "⌫"), ("note.rest", "0")] {
+                let name = self.name_of_command(command);
+                let button = egui::Button::new(sign).min_size(egui::vec2(36.0, 32.0));
+                let enabled = self.selected.is_some();
+                let response = ui.add_enabled(enabled, button).on_hover_text(&name);
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &name));
+                if response.clicked() {
+                    picked = Some(command.to_owned());
+                }
+            }
+            ui.label(egui::RichText::new(tr(self.lang, "Click or type the letter; with Shift it joins the chord.")).weak());
+        });
+        if let Some(command) = picked {
+            self.run(ui.ctx(), &command);
+        }
+    }
+
     fn zoom_slider(&mut self, ui: &mut egui::Ui) {
         let mut percent = (self.zoom * 100.0).round();
         let slider = egui::Slider::new(&mut percent, ZOOM.start() * 100.0..=ZOOM.end() * 100.0)
@@ -845,9 +921,17 @@ impl Viewer {
         // The pages are white in every theme, so what marks them takes the light accent.
         let colour = theme::named(&self.store.get().general.theme).light.accent;
         let unit = document.unit() * self.zoom;
+        let strip = document.is_strip();
         let mut clicked = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-            ui.vertical_centered(|ui| {
+            let layout = if strip {
+                egui::Layout::left_to_right(egui::Align::Min)
+            } else {
+                egui::Layout::top_down(egui::Align::Center)
+            };
+            ui.with_layout(layout, |ui| {
+                // The pieces of one line touch.
+                ui.spacing_mut().item_spacing.x = 0.0;
                 for (index, drawn) in self.pages.iter_mut().enumerate() {
                     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
                     if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked()) {
@@ -888,7 +972,9 @@ impl Viewer {
                     if let Some((_, x, y)) = ghost.filter(|g| g.0 == index) {
                         draw_ghost(ui.painter(), rect.min + egui::vec2(x, y) * self.zoom, unit, colour, next);
                     }
-                    ui.add_space(16.0);
+                    if !strip {
+                        ui.add_space(16.0);
+                    }
                 }
             });
         });
@@ -990,6 +1076,9 @@ impl eframe::App for Viewer {
         egui::Panel::bottom("footer").show(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.zoom_slider(ui);
+                if self.document.is_some() {
+                    self.view_switch(ui);
+                }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.add(egui::Label::new(&self.message).truncate());
                 });
@@ -997,6 +1086,9 @@ impl eframe::App for Viewer {
         });
         if self.document.is_some() {
             let general = self.store.get().general.clone();
+            if general.key_strip {
+                egui::Panel::bottom("keys").show(ui, |ui| self.key_strip(ui));
+            }
             if general.parts_panel {
                 egui::Panel::left("parts").default_size(180.0).show(ui, |ui| self.parts_panel(ui));
             }
