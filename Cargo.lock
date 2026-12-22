@@ -898,7 +898,7 @@ dependencies = [
 [[package]]
 name = "craft-atomic"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "rustix 1.1.7",
 ]
@@ -906,7 +906,7 @@ dependencies = [
 [[package]]
 name = "craft-dds"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "rayon",
 ]
@@ -914,7 +914,7 @@ dependencies = [
 [[package]]
 name = "craft-engrave"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-notation",
  "craft-pdf",
@@ -925,7 +925,7 @@ dependencies = [
 [[package]]
 name = "craft-geom"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "kurbo",
  "serde",
@@ -934,7 +934,7 @@ dependencies = [
 [[package]]
 name = "craft-host"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "bitflags 2.13.2",
  "craft-i18n",
@@ -947,7 +947,7 @@ dependencies = [
 [[package]]
 name = "craft-i18n"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "brotli",
  "brotli-decompressor",
@@ -976,12 +976,12 @@ dependencies = [
 [[package]]
 name = "craft-i18n-build"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 
 [[package]]
 name = "craft-image-codecs"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-dds",
  "craft-jpeg",
@@ -1005,7 +1005,7 @@ dependencies = [
 [[package]]
 name = "craft-jpeg"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "thiserror 2.0.21",
 ]
@@ -1013,7 +1013,7 @@ dependencies = [
 [[package]]
 name = "craft-keymap"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-host",
  "craft-i18n",
@@ -1028,7 +1028,7 @@ dependencies = [
 [[package]]
 name = "craft-metadata"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "brotli-decompressor",
  "chrono",
@@ -1040,7 +1040,7 @@ dependencies = [
 [[package]]
 name = "craft-notation"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-xml",
  "craft-zip",
@@ -1050,7 +1050,7 @@ dependencies = [
 [[package]]
 name = "craft-pathops"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-geom",
  "kurbo",
@@ -1061,7 +1061,7 @@ dependencies = [
 [[package]]
 name = "craft-pdf"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-svg",
  "krilla",
@@ -1074,7 +1074,7 @@ dependencies = [
 [[package]]
 name = "craft-print"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-host",
  "craft-winprint-gdi",
@@ -1094,7 +1094,7 @@ dependencies = [
 [[package]]
 name = "craft-settings"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-atomic",
  "craft-host",
@@ -1111,7 +1111,7 @@ dependencies = [
 [[package]]
 name = "craft-svg"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "craft-geom",
  "craft-image-codecs",
@@ -1129,7 +1129,7 @@ dependencies = [
 [[package]]
 name = "craft-tiff"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -1139,12 +1139,12 @@ dependencies = [
 [[package]]
 name = "craft-tracked"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 
 [[package]]
 name = "craft-ui-macros"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -1163,7 +1163,7 @@ dependencies = [
 [[package]]
 name = "craft-xml"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "quick-xml",
  "serde",
@@ -1173,7 +1173,7 @@ dependencies = [
 [[package]]
 name = "craft-zip"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "flate2",
  "thiserror 2.0.21",
@@ -2863,7 +2863,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 [[package]]
 name = "krilla"
 version = "0.8.2"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=bb0040d547da0b8b94e334d0fd66e6d27510e2d2#bb0040d547da0b8b94e334d0fd66e6d27510e2d2"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=08e7baaf3d7ba2094d3c64ec290259432eec3362#08e7baaf3d7ba2094d3c64ec290259432eec3362"
 dependencies = [
  "base64 0.22.1",
  "bumpalo",
