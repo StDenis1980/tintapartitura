@@ -7,7 +7,7 @@ const SCORE: &str = r#"<score-partwise><part-list><score-part id="P1"><part-name
 #[test]
 fn a_score_is_drawn_and_written_to_pdf() {
     let fonts = Fonts::load().unwrap();
-    let document = Document::from_bytes(SCORE.as_bytes(), "test".into()).unwrap();
+    let document = Document::from_bytes(SCORE.into(), "test".into()).unwrap();
     let small = document.draw(0, 1.0, &fonts).unwrap();
     let large = document.draw(0, 2.0, &fonts).unwrap();
     assert!(large.width > small.width);
@@ -22,4 +22,41 @@ fn every_command_gets_its_default_key() {
     for (id, _, key) in tintapartitura::settings::COMMANDS {
         assert_eq!(keymap.bindings(&CommandRef::new(id)).is_empty(), key.is_none(), "{id}");
     }
+}
+
+#[test]
+fn a_clicked_note_is_changed_redrawn_and_saved() {
+    let mut document = Document::from_bytes(SCORE.into(), "test".into()).unwrap();
+    let note = document.neighbour(None, true).unwrap();
+    let (page, x, y) = document.place_of(note).unwrap();
+    assert_eq!(document.note_at(page, x, y), Some(note));
+    assert_eq!(document.note_at(page, x, y + 100.0), None);
+
+    document.change_pitch(note, craft_notation::PitchChange::Step(1)).unwrap();
+    assert!(document.place_of(note).unwrap().2 < y, "a higher note is drawn higher");
+    assert!(document.is_modified());
+
+    let path = std::env::temp_dir().join(format!("tintapartitura-test-{}.musicxml", std::process::id()));
+    document.save(&path).unwrap();
+    let mut saved = Document::open(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(saved.name_of(note).unwrap().pitch, "D5");
+    assert!(!document.is_modified() && !saved.undo().unwrap());
+}
+
+#[test]
+fn the_opened_file_is_kept_as_a_backup_however_often_it_is_saved_over() {
+    let path = std::env::temp_dir().join(format!("tintapartitura-backup-{}.musicxml", std::process::id()));
+    let backup = std::path::PathBuf::from(format!("{}.bak", path.display()));
+    std::fs::write(&path, SCORE).unwrap();
+    let mut document = Document::open(&path).unwrap();
+    let note = document.neighbour(None, true).unwrap();
+    for _ in 0..2 {
+        document.change_pitch(note, craft_notation::PitchChange::Step(1)).unwrap();
+        document.save(&path).unwrap();
+    }
+    let kept = std::fs::read_to_string(&backup).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_file(&backup).unwrap();
+    assert_eq!(kept, SCORE);
 }

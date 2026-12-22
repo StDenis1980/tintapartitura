@@ -1,9 +1,10 @@
 //! What the program does without a window: open a score, draw a page, write a PDF.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
+use craft_notation::{Editor, NoteRef, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod settings;
@@ -36,6 +37,8 @@ pub enum Error {
     Draw,
     #[error(transparent)]
     Print(#[from] craft_print::Error),
+    #[error(transparent)]
+    Edit(#[from] craft_notation::EditError),
 }
 
 /// The fonts pages are drawn with: the music font that ships with the program and a serif face
@@ -89,6 +92,13 @@ fn text_faces(database: &usvg::fontdb::Database) -> Option<(String, Vec<Vec<u8>>
     })
 }
 
+fn lay_out(editor: &Editor) -> Result<(Options, Vec<Page>), Error> {
+    let score = &editor.import().score;
+    let options = Options::for_score(score);
+    let pages = craft_engrave::engrave(score, &options)?;
+    Ok((options, pages))
+}
+
 /// A page as RGBA pixels, row by row.
 pub struct Raster {
     pub width: u32,
@@ -103,6 +113,18 @@ pub struct Document {
     pub skipped: Vec<String>,
     options: Options,
     pages: Vec<Page>,
+    editor: Editor,
+    /// The file that was opened, until a copy of it has been put aside.
+    unbacked: Option<PathBuf>,
+}
+
+/// What a note is, for telling the user which one is selected.
+pub struct NoteName {
+    pub part: String,
+    /// The measure's printed number.
+    pub measure: String,
+    /// Such as "C♯5"; empty for an unpitched note.
+    pub pitch: String,
 }
 
 impl Document {
@@ -111,20 +133,152 @@ impl Document {
             return Err(Error::TooLarge);
         }
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        Self::from_bytes(&std::fs::read(path)?, name)
+        let mut document = Self::from_bytes(std::fs::read(path)?, name)?;
+        document.unbacked = Some(path.to_owned());
+        Ok(document)
     }
 
-    pub fn from_bytes(bytes: &[u8], title: String) -> Result<Self, Error> {
-        let import = craft_notation::import_musicxml(bytes)?;
-        let options = Options::for_score(&import.score);
-        let pages = craft_engrave::engrave(&import.score, &options)?;
-        let skipped = import.skipped.iter().map(|s| format!("{s:?}")).collect();
+    pub fn from_bytes(bytes: Vec<u8>, title: String) -> Result<Self, Error> {
+        let editor = Editor::open(bytes)?;
+        let (options, pages) = lay_out(&editor)?;
+        let skipped = editor.import().skipped.iter().map(|s| format!("{s:?}")).collect();
         Ok(Self {
             title,
             skipped,
             options,
             pages,
+            editor,
+            unbacked: None,
         })
+    }
+
+    pub fn change_pitch(&mut self, note: NoteRef, change: PitchChange) -> Result<(), Error> {
+        self.editor.change_pitch(note, change)?;
+        self.laid_out_again()
+    }
+
+    /// Takes back the last change; `false` if there is none.
+    pub fn undo(&mut self) -> Result<bool, Error> {
+        let done = self.editor.undo()?;
+        self.laid_out_again()?;
+        Ok(done)
+    }
+
+    pub fn redo(&mut self) -> Result<bool, Error> {
+        let done = self.editor.redo()?;
+        self.laid_out_again()?;
+        Ok(done)
+    }
+
+    fn laid_out_again(&mut self) -> Result<(), Error> {
+        (self.options, self.pages) = lay_out(&self.editor)?;
+        Ok(())
+    }
+
+    pub fn is_modified(&self) -> bool {
+        self.editor.is_modified()
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.editor.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        self.editor.can_redo()
+    }
+
+    /// Writes the score as MusicXML, in the form it was opened in. The file at `path` is
+    /// replaced only once the new one is written whole. Before the first save over the opened
+    /// file, that file is copied beside itself with `.bak` added to its name; if it cannot be,
+    /// nothing is saved.
+    pub fn save(&mut self, path: &Path) -> Result<(), Error> {
+        let bytes = self.editor.save()?;
+        if self.unbacked.as_deref() == Some(path) && path.exists() {
+            let mut backup = path.as_os_str().to_owned();
+            backup.push(".bak");
+            std::fs::copy(path, backup)?;
+            self.unbacked = None;
+        }
+        let mut partial = path.as_os_str().to_owned();
+        partial.push(format!(".{}.part", std::process::id()));
+        let partial = PathBuf::from(partial);
+        let written = std::fs::write(&partial, bytes).and_then(|()| std::fs::rename(&partial, path));
+        if written.is_err() {
+            // What is left of the attempt is of no use, and the old file is untouched.
+            let _ = std::fs::remove_file(&partial);
+        }
+        written?;
+        self.editor.mark_saved();
+        Ok(())
+    }
+
+    /// The note whose head is at or next to the point, in the units of [`Document::page_size`].
+    pub fn note_at(&self, page: usize, x: f32, y: f32) -> Option<NoteRef> {
+        let unit = self.unit();
+        let (x, y) = (x / unit, y / unit);
+        let heads = &self.pages.get(page)?.heads;
+        let far = |head: &&craft_engrave::Head| (head.x - x).powi(2) + (head.y - y).powi(2);
+        let nearest = heads.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
+        (far(&nearest) <= 1.5).then_some(nearest.note)
+    }
+
+    /// The page a note is on and the middle of its head there.
+    pub fn place_of(&self, note: NoteRef) -> Option<(usize, f32, f32)> {
+        let unit = self.unit();
+        self.pages.iter().enumerate().find_map(|(index, page)| {
+            let head = page.heads.iter().find(|h| h.note == note)?;
+            Some((index, head.x * unit, head.y * unit))
+        })
+    }
+
+    /// The note after `from` (or before it) in its part, and the first one if nothing is chosen.
+    pub fn neighbour(&self, from: Option<NoteRef>, forward: bool) -> Option<NoteRef> {
+        let mut notes: Vec<NoteRef> = self.pages.iter().flat_map(|p| p.heads.iter().map(|h| h.note)).collect();
+        let Some(from) = from else {
+            return notes.into_iter().min_by_key(|n| (n.part, n.measure, n.note));
+        };
+        notes.retain(|n| n.part == from.part);
+        let order = |n: &NoteRef| (n.measure, n.note);
+        if forward {
+            notes.into_iter().filter(|n| order(n) > order(&from)).min_by_key(order)
+        } else {
+            notes.into_iter().filter(|n| order(n) < order(&from)).max_by_key(order)
+        }
+    }
+
+    pub fn name_of(&self, note: NoteRef) -> Option<NoteName> {
+        let part = self.editor.import().score.parts.get(note.part)?;
+        let measure = part.measures.get(note.measure)?;
+        let pitch = measure.events.iter().flat_map(|e| &e.notes).nth(note.note)?.pitch;
+        let pitch = pitch.map_or_else(String::new, |p| {
+            let step = match p.step {
+                Step::C => "C",
+                Step::D => "D",
+                Step::E => "E",
+                Step::F => "F",
+                Step::G => "G",
+                Step::A => "A",
+                Step::B => "B",
+            };
+            let alter = match p.alter.round() as i8 {
+                -2 => "𝄫",
+                -1 => "♭",
+                1 => "♯",
+                2 => "𝄪",
+                _ => "",
+            };
+            format!("{step}{alter}{}", p.octave)
+        });
+        Some(NoteName {
+            part: part.name.clone(),
+            measure: measure.number.clone(),
+            pitch,
+        })
+    }
+
+    /// Points to a staff space.
+    fn unit(&self) -> f32 {
+        self.options.space_mm * 96.0 / 25.4
     }
 
     pub fn page_count(&self) -> usize {
@@ -133,8 +287,7 @@ impl Document {
 
     /// The page's size in points of 1/96 inch, the unit of zoom 1.
     pub fn page_size(&self) -> (f32, f32) {
-        let px = self.options.space_mm * 96.0 / 25.4;
-        (self.options.width * px, self.options.height * px)
+        (self.options.width * self.unit(), self.options.height * self.unit())
     }
 
     /// Draws page `index` at `scale` pixels to a point of [`Document::page_size`].
