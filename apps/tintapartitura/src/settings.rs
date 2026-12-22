@@ -27,7 +27,7 @@ impl Default for General {
     fn default() -> Self {
         Self {
             language: String::new(),
-            zoom: 1.0,
+            zoom: 1.1,
         }
     }
 }

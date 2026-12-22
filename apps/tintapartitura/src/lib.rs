@@ -455,7 +455,7 @@ impl Document {
     }
 
     /// Points to a staff space.
-    fn unit(&self) -> f32 {
+    pub fn unit(&self) -> f32 {
         self.options.space_mm * 96.0 / 25.4
     }
 

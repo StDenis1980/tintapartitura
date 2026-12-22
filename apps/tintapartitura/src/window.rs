@@ -72,6 +72,22 @@ pub fn length_of(command: &str) -> Option<NoteValue> {
     LENGTHS.iter().find(|l| l.0 == command).map(|l| l.1)
 }
 
+/// A dashed note head and stem, `space` being the distance between two staff lines.
+fn draw_ghost(painter: &egui::Painter, middle: egui::Pos2, space: f32) {
+    let (wide, high) = (0.65 * space, 0.48 * space);
+    let head: Vec<egui::Pos2> = (0u8..=24)
+        .map(|i| {
+            let (sin, cos) = (f32::from(i) / 24.0 * std::f32::consts::TAU).sin_cos();
+            middle + egui::vec2(wide * cos, high * sin)
+        })
+        .collect();
+    let stem = [middle + egui::vec2(wide, 0.0), middle + egui::vec2(wide, -3.5 * space)];
+    // The pages are white in every theme, so the shadow keeps one colour.
+    let line = egui::Stroke::new(1.5, egui::Color32::from_rgb(0x8A, 0x3F, 0x9E));
+    painter.extend(egui::Shape::dashed_line(&head, line, 3.0, 2.0));
+    painter.extend(egui::Shape::dashed_line(&stem, line, 3.0, 2.0));
+}
+
 struct PrintDialog {
     printers: Vec<craft_print::Printer>,
     chosen: Option<String>,
@@ -746,6 +762,20 @@ impl Viewer {
         self.zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
     }
 
+    fn zoom_slider(&mut self, ui: &mut egui::Ui) {
+        let mut percent = (self.zoom * 100.0).round();
+        let slider = egui::Slider::new(&mut percent, ZOOM.start() * 100.0..=ZOOM.end() * 100.0)
+            .logarithmic(true)
+            .integer()
+            .suffix("%");
+        // Laid out from the right: the number and the slider first, their name before them.
+        let slider = ui.add(slider);
+        let label = ui.label(tr(self.lang, "Zoom"));
+        if slider.labelled_by(label.id).changed() {
+            self.set_zoom(percent / 100.0);
+        }
+    }
+
     fn commands(&mut self, ui: &egui::Ui) {
         if let Some(result) = self.sent.as_ref().and_then(|sent| sent.try_recv().ok()) {
             self.sent = None;
@@ -787,6 +817,8 @@ impl Viewer {
         let scale = self.zoom * ui.pixels_per_point();
         let chosen = self.selected.and_then(|note| document.place_of(note));
         let reveal = std::mem::take(&mut self.reveal);
+        let ghost = self.ghost();
+        let unit = document.unit() * self.zoom;
         let mut clicked = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             ui.vertical_centered(|ui| {
@@ -829,6 +861,9 @@ impl Viewer {
                         ui.painter()
                             .rect_stroke(mark, 3.0, egui::Stroke::new(2.0, colour), egui::StrokeKind::Outside);
                     }
+                    if let Some((_, x, y)) = ghost.filter(|g| g.0 == index) {
+                        draw_ghost(ui.painter(), rect.min + egui::vec2(x, y) * self.zoom, unit);
+                    }
                     ui.add_space(16.0);
                 }
             });
@@ -838,20 +873,69 @@ impl Viewer {
         }
     }
 
-    /// Says which note is chosen, on screen and to a screen reader.
-    fn selection_line(&self) -> Option<String> {
-        let name = self.document.as_ref()?.name_of(self.selected?)?;
-        let line = if name.rest {
-            tr(self.lang, "Rest").to_owned()
-        } else {
-            fill(self.lang, "Note {pitch}", "pitch", &name.pitch)
+    /// What the next letter will do, as a heading and a sentence.
+    fn state(&self) -> (String, String) {
+        let lang = self.lang;
+        let Some((note, name)) = self.selected.and_then(|n| Some((n, self.document.as_ref()?.name_of(n)?))) else {
+            let text = tr(lang, "Click a note or a rest to write there.");
+            return (tr(lang, "Nothing selected").to_owned(), text.to_owned());
         };
-        let line = format!("{line}, {}", fill(self.lang, "measure {n}", "n", &name.measure));
-        Some(if name.part.is_empty() {
-            line
-        } else {
-            format!("{line}, {}", name.part)
-        })
+        let place = |heading: String| {
+            if name.part.is_empty() {
+                heading
+            } else {
+                format!("{heading}, {}", name.part)
+            }
+        };
+        let length = self.pen.or(name.length).map_or(NoteValue::Quarter, |l| l.0);
+        let length = LENGTHS
+            .iter()
+            .find(|l| l.1 == length)
+            .and_then(|l| COMMANDS.iter().find(|c| c.0 == l.0));
+        let length = length.map_or_else(String::new, |c| tr(lang, c.1).to_lowercase());
+        if self.typed {
+            let heading = place(fill(lang, "Writing after measure {n}", "n", &name.measure));
+            let end = self.document.as_ref().is_some_and(|d| d.next_written(note).is_none());
+            let text = if end {
+                tr(lang, "The next letter adds a measure and writes there.").to_owned()
+            } else {
+                fill(lang, "A letter writes the next note: {length}.", "length", &length)
+            };
+            return (heading, text);
+        }
+        if name.rest {
+            let heading = place(fill(lang, "Writing place: measure {n}", "n", &name.measure));
+            return (heading, fill(lang, "A letter writes a note here: {length}.", "length", &length));
+        }
+        let heading = fill(lang, "Note {pitch}", "pitch", &name.pitch);
+        let heading = place(format!("{heading}, {}", fill(lang, "measure {n}", "n", &name.measure)));
+        (heading, tr(lang, "A letter changes its pitch, a number its length.").to_owned())
+    }
+
+    /// The line over the score that says what typing will do, to the eye and to a screen reader.
+    fn state_line(&self, ui: &mut egui::Ui) {
+        let (heading, text) = self.state();
+        ui.horizontal_wrapped(|ui| {
+            let response = ui.label(egui::RichText::new(heading).strong());
+            ui.ctx()
+                .accesskit_node_builder(response.id, |node| node.set_live(egui::accesskit::Live::Polite));
+            ui.label(egui::RichText::new(text).weak());
+            if self.selected.is_some() {
+                ui.label(egui::RichText::new(tr(self.lang, "A–G: notes, Shift+A–G: chord.")).weak());
+            }
+        });
+    }
+
+    /// Where the next letter will go, when that is not the selected note: the page and the
+    /// place on it, at the height of the note just written.
+    fn ghost(&self) -> Option<(usize, f32, f32)> {
+        let (document, from) = (self.document.as_ref()?, self.selected.filter(|_| self.typed)?);
+        let (page, x, y) = document.place_of(document.next_written(from)?)?;
+        // A note on the same line of music is near in height; one far off is on another.
+        let near = document
+            .place_of(from)
+            .filter(|f| f.0 == page && (f.2 - y).abs() < 4.0 * document.unit());
+        Some((page, x, near.map_or(y, |f| f.2)))
     }
 }
 
@@ -871,21 +955,21 @@ impl eframe::App for Viewer {
         self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
         self.unsaved_dialog(ui.ctx());
-        let selection = self.selection_line();
-        if selection.is_some() || !self.message.is_empty() {
-            egui::Panel::bottom("message").show(ui, |ui| {
-                if let Some(selection) = &selection {
-                    let hint = tr(self.lang, "A–G: notes, Shift+A–G: chord.");
-                    let response = ui.label(format!("{selection}  ·  {hint}"));
-                    ui.ctx()
-                        .accesskit_node_builder(response.id, |node| node.set_live(egui::accesskit::Live::Polite));
-                }
-                if !self.message.is_empty() {
-                    ui.label(&self.message);
-                }
+        egui::Panel::bottom("footer").show(ui, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.zoom_slider(ui);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(&self.message).truncate());
+                });
             });
-        }
-        egui::CentralPanel::default().show(ui, |ui| self.sheets(ui));
+        });
+        egui::CentralPanel::default().show(ui, |ui| {
+            if self.document.is_some() {
+                self.state_line(ui);
+                ui.separator();
+            }
+            self.sheets(ui);
+        });
         if (self.store.get().general.zoom - self.zoom).abs() > f32::EPSILON {
             let zoom = self.zoom;
             self.store.update(|prefs| prefs.general.zoom = zoom);
