@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
-use craft_notation::{EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{ChangeKind, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod settings;
@@ -413,6 +413,39 @@ impl Document {
         let measure = self.editor.import().score.parts.get(note.part)?.measures.get(note.measure)?;
         let mut notes = measure.events.iter().flat_map(|e| std::iter::repeat_n(e, e.notes.len().max(1)));
         notes.nth(note.note).map(|e| (e.staff, e.voice.clone()))
+    }
+
+    /// The names of the parts, from the top.
+    pub fn parts(&self) -> Vec<String> {
+        self.editor.import().score.parts.iter().map(|p| p.name.clone()).collect()
+    }
+
+    /// The printed number of each measure of a part, and whether it has notes.
+    pub fn measures(&self, part: usize) -> Vec<(String, bool)> {
+        let measures = self.editor.import().score.parts.get(part).map(|p| p.measures.as_slice());
+        let filled = |m: &craft_notation::Measure| m.events.iter().any(|e| !e.notes.is_empty());
+        measures.unwrap_or_default().iter().map(|m| (m.number.clone(), filled(m))).collect()
+    }
+
+    /// The first note or rest of a measure of a part.
+    pub fn first_in(&self, part: usize, measure: usize) -> Option<NoteRef> {
+        let heads = self.pages.iter().flat_map(|p| p.heads.iter().map(|h| h.note));
+        heads.filter(|n| n.part == part && n.measure == measure).min_by_key(|n| n.note)
+    }
+
+    /// The meter, as its groups of beats over the beat unit, and the sharps (positive) or
+    /// flats (negative) in force in a measure of a part.
+    pub fn signature_at(&self, part: usize, measure: usize) -> (Option<(Vec<u32>, u32)>, i8) {
+        let mut found = (None, 0);
+        let measures = self.editor.import().score.parts.get(part).map(|p| p.measures.as_slice());
+        for change in measures.unwrap_or_default().iter().take(measure + 1).flat_map(|m| &m.changes) {
+            match &change.kind {
+                ChangeKind::Key { fifths, .. } => found.1 = *fifths,
+                ChangeKind::Meter { beats, beat_type } => found.0 = Some((beats.clone(), *beat_type)),
+                _ => {}
+            }
+        }
+        found
     }
 
     pub fn name_of(&self, note: NoteRef) -> Option<NoteName> {

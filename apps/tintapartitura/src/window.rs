@@ -18,7 +18,7 @@ use tintapartitura::{Document, Fonts};
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
 /// The lengths on the note bar: the command, the value, and what the button says.
-const LENGTHS: [(&str, NoteValue); 6] = [
+pub const LENGTHS: [(&str, NoteValue); 6] = [
     ("note.length_1", NoteValue::Whole),
     ("note.length_2", NoteValue::Half),
     ("note.length_4", NoteValue::Quarter),
@@ -38,7 +38,7 @@ pub struct Viewer {
     /// The length notes are written with while typing goes on.
     pen: Option<(NoteValue, u8)>,
     /// Bring the selected note into view on the next frame.
-    reveal: bool,
+    pub reveal: bool,
     /// Draw one more frame after an edit.
     repaint: bool,
     /// What to do once the question about unsaved changes is answered.
@@ -98,7 +98,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Tinta Partitura")
-            .with_inner_size([900.0, 1000.0])
+            .with_inner_size([1360.0, 900.0])
             .with_drag_and_drop(true),
         ..Default::default()
     };
@@ -240,6 +240,14 @@ impl Viewer {
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
             "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
             "view.actual_size" => self.set_zoom(1.0),
+            "view.parts" => {
+                self.store.update(|prefs| prefs.general.parts_panel = !prefs.general.parts_panel);
+            }
+            "view.properties" => {
+                self.store
+                    .update(|prefs| prefs.general.properties_panel = !prefs.general.properties_panel);
+            }
+
             "app.search" => self.search = Some(Search::default()),
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
@@ -547,7 +555,7 @@ impl Viewer {
     }
 
     /// The selection moved by other means than typing.
-    fn select(&mut self, note: Option<NoteRef>) {
+    pub fn select(&mut self, note: Option<NoteRef>) {
         self.selected = note;
         self.typed = false;
         self.pen = None;
@@ -963,6 +971,17 @@ impl eframe::App for Viewer {
                 });
             });
         });
+        if self.document.is_some() {
+            let general = self.store.get().general.clone();
+            if general.parts_panel {
+                egui::Panel::left("parts").default_size(180.0).show(ui, |ui| self.parts_panel(ui));
+            }
+            if general.properties_panel {
+                egui::Panel::right("properties")
+                    .default_size(200.0)
+                    .show(ui, |ui| self.properties_panel(ui));
+            }
+        }
         egui::CentralPanel::default().show(ui, |ui| {
             if self.document.is_some() {
                 self.state_line(ui);

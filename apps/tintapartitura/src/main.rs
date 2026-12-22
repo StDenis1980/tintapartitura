@@ -11,6 +11,7 @@
 
 mod bar;
 mod new_score;
+mod panels;
 mod shortcuts;
 mod window;
 

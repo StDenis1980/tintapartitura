@@ -78,6 +78,9 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("view.zoom_out", None, Some("Zoom out")),
             Item("view.actual_size", None, Some("Actual Size")),
             Item("view.zoom_in", None, Some("Zoom in")),
+            DIVIDER,
+            Item("view.parts", None, Some("Parts panel")),
+            Item("view.properties", None, Some("Properties panel")),
         ],
         Tab::Help => &[Item("app.shortcuts", None, Some("Keyboard Shortcuts…"))],
     }
@@ -128,6 +131,11 @@ impl Viewer {
         }
     }
 
+    /// The name of a command in the language of the window.
+    pub fn name_of_command(&self, command: &str) -> String {
+        tr(self.lang, english(command)).to_owned()
+    }
+
     fn selected_note(&self) -> Option<NoteName> {
         self.selected.and_then(|n| self.document.as_ref()?.name_of(n))
     }
@@ -159,6 +167,9 @@ impl Viewer {
                     self.store.update(|prefs| prefs.general.language = code);
                     self.apply_prefs(ui.ctx());
                 }
+                let general = self.store.get().general.clone();
+                self.panel_toggle(ui, "view.properties", general.properties_panel, false);
+                self.panel_toggle(ui, "view.parts", general.parts_panel, true);
                 let label = tr(lang, "Find a command…");
                 let key = self.key_of("app.search").unwrap_or_default();
                 let width = ui.available_width().min(360.0) - 8.0;
@@ -202,11 +213,14 @@ impl Viewer {
 
     /// A button of the row: it says its command and key to a pointer and to a screen reader.
     fn command_button(&self, ui: &mut egui::Ui, id: &str, sign: Option<char>, word: Option<&'static str>, note: Option<&NoteName>) -> bool {
-        let chosen = note.is_some_and(|n| match id {
-            "note.dot" => n.length.is_some_and(|l| l.1 > 0),
-            "note.triplet" => n.tuplet,
-            _ => crate::window::length_of(id).is_some_and(|value| n.length.is_some_and(|l| l.0 == value)),
-        });
+        let general = &self.store.get().general;
+        let shown = (id == "view.parts" && general.parts_panel) || (id == "view.properties" && general.properties_panel);
+        let chosen = shown
+            || note.is_some_and(|n| match id {
+                "note.dot" => n.length.is_some_and(|l| l.1 > 0),
+                "note.triplet" => n.tuplet,
+                _ => crate::window::length_of(id).is_some_and(|value| n.length.is_some_and(|l| l.0 == value)),
+            });
         let enabled = self.available(id, note);
         let name = tr(self.lang, english(id));
         let tip = self.key_of(id).map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"));
