@@ -38,6 +38,8 @@ struct Viewer {
     pen: Option<(NoteValue, u8)>,
     /// Bring the selected note into view on the next frame.
     reveal: bool,
+    /// Draw one more frame after an edit.
+    repaint: bool,
     /// What to do once the question about unsaved changes is answered.
     asking: Option<Leave>,
     /// The user chose to close without saving.
@@ -92,6 +94,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 typed: false,
                 pen: None,
                 reveal: false,
+                repaint: false,
                 asking: None,
                 closing: false,
                 pages: Vec::new(),
@@ -331,6 +334,8 @@ impl Viewer {
                 self.message.clear();
                 self.reveal = true;
                 self.redraw();
+                // The mark follows the note at once, not at the next event.
+                self.repaint = true;
                 // A note that left its chord may have been the last of its measure.
                 if self
                     .selected
@@ -341,7 +346,12 @@ impl Viewer {
                 true
             }
             Some(Err(error)) => {
-                self.message = fill(self.lang, "Could not change the score: {error}", "error", &error.to_string());
+                self.message = fill(
+                    self.lang,
+                    "Could not change the score: {error}",
+                    "error",
+                    &tintapartitura::describe(self.lang, &error),
+                );
                 false
             }
             None => false,
@@ -423,7 +433,7 @@ impl Viewer {
                 self.redraw();
             }
             Ok(false) => {}
-            Err(error) => self.message = error.to_string(),
+            Err(error) => self.message = tintapartitura::describe(self.lang, &error),
         }
     }
 
@@ -875,6 +885,9 @@ impl Viewer {
 impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.commands(ui);
+        if std::mem::take(&mut self.repaint) {
+            ui.ctx().request_repaint();
+        }
         egui::Panel::top("toolbar").show(ui, |ui| {
             self.toolbar(ui);
             self.note_bar(ui);

@@ -106,3 +106,16 @@ fn a_new_score_is_written_and_typing_stays_on_its_staff() {
     document.append_measure().unwrap();
     assert_eq!(document.next_written(note).unwrap().measure, 2);
 }
+
+#[test]
+fn writing_over_a_tied_note_goes_on_after_the_tie() {
+    let tied = SCORE.replace(
+        "<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>",
+        "<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><tie type=\"start\"/><type>quarter</type></note>\
+         <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><tie type=\"stop\"/><type>quarter</type></note>\
+         <note><rest/><duration>2</duration><type>half</type></note>",
+    );
+    let document = Document::from_bytes(tied.into(), "test".into()).unwrap();
+    let first = document.neighbour(None, true).unwrap();
+    assert!(document.name_of(document.next_written(first).unwrap()).unwrap().rest);
+}

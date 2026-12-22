@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
-use craft_notation::{Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod settings;
@@ -98,6 +98,26 @@ fn lay_out(editor: &Editor) -> Result<(Options, Vec<Page>), Error> {
     let options = Options::for_score(score);
     let pages = craft_engrave::engrave(score, &options)?;
     Ok((options, pages))
+}
+
+/// An error as the person reads it: why an edit was refused is said in `lang`.
+pub fn describe(lang: Lang, error: &Error) -> String {
+    let Error::Edit(edit) = error else { return error.to_string() };
+    let text = match edit {
+        EditError::Encoding => "only UTF-8 files can be edited",
+        EditError::NoNote => "there is no such note",
+        EditError::Unpitched => "an unpitched note has no pitch to change",
+        EditError::Tablature => "a tablature note would no longer match its string and fret",
+        EditError::OutOfRange => "the note cannot go further that way",
+        EditError::Rest => "there is a rest here, not a note",
+        EditError::FixedLength => "the length of a grace note or a tuplet note cannot be changed yet",
+        EditError::NoRoom => "there is no room: only rests of the same voice can be taken, within the measure",
+        EditError::Unwritable => "this length cannot be written here",
+        EditError::CannotAdd => "a measure cannot be added to this score",
+        EditError::NotEmpty => "only an empty last measure can be removed",
+        _ => return error.to_string(),
+    };
+    text::tr(lang, text).to_owned()
 }
 
 /// The name of each staff in `lang`; players of the same instrument are numbered.
@@ -312,12 +332,34 @@ impl Document {
     pub fn next_written(&self, from: NoteRef) -> Option<NoteRef> {
         let line = self.line_of(from)?;
         let mut note = from;
+        // Notes tied to `from` changed with it, so writing goes on after them.
+        let mut tied = self.ties(from).0;
         loop {
             note = self.neighbour(Some(note), true)?;
             if self.line_of(note).as_ref() == Some(&line) {
-                return Some(note);
+                let (start, stop) = self.ties(note);
+                if !(tied && stop) {
+                    return Some(note);
+                }
+                tied = start;
             }
         }
+    }
+
+    /// Whether a tie starts and whether one ends at a note.
+    fn ties(&self, note: NoteRef) -> (bool, bool) {
+        let measure = self
+            .editor
+            .import()
+            .score
+            .parts
+            .get(note.part)
+            .and_then(|p| p.measures.get(note.measure));
+        let mut notes = measure
+            .into_iter()
+            .flat_map(|m| &m.events)
+            .flat_map(|e| (0..e.notes.len().max(1)).map(move |n| e.notes.get(n)));
+        notes.nth(note.note).flatten().map_or((false, false), |n| (n.tie_start, n.tie_stop))
     }
 
     /// The staff and voice a note is in.
