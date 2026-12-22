@@ -255,6 +255,25 @@ impl Viewer {
                 let mode = command.trim_start_matches("view.mode.").to_owned();
                 self.store.update(|prefs| prefs.general.mode = mode);
             }
+            "note.slur" => {
+                if let Some(note) = self.selected {
+                    let result = self.document.as_mut().map(|d| d.slur(note));
+                    self.edited(result);
+                }
+            }
+            "note.unslur" => {
+                if let Some(note) = self.selected {
+                    let result = self.document.as_mut().map(|d| d.unslur(note));
+                    self.edited(result);
+                }
+            }
+            _ if command.starts_with("note.dynamic_") => {
+                if let Some(note) = self.selected {
+                    let mark = command.trim_start_matches("note.dynamic_");
+                    let result = self.document.as_mut().map(|d| d.set_dynamic(note, Some(mark)));
+                    self.edited(result);
+                }
+            }
             "view.page" | "view.strip" => self.set_strip(command == "view.strip"),
             "view.keys" => {
                 self.store.update(|prefs| prefs.general.key_strip = !prefs.general.key_strip);

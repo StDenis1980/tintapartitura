@@ -3,7 +3,8 @@
 //! `tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT` changes notes. The three
 //! places count from 1, a rest counted as a note. `WHAT` is `step:N`, `half:N` or `octave:N` (how
 //! far up, negative down), `write:A`…`write:G`, `length:1|2|4|8|16|32` with `.` for a dot, or
-//! `chord:A`…`chord:G`, `tie`, `rest`, `triplet` or `delete`. `--add-measures N` and `--remove-measures N` change the length at the end.
+//! `chord:A`…`chord:G`, `tie`, `slur`, `unslur`, `rest`, `triplet`, `delete`,
+//! `dynamic:pp`…`dynamic:ff` or `dynamic:none`, `key:SHARPS` or `meter:3/4` from that measure on. `--add-measures N` and `--remove-measures N` change the length at the end.
 //! `tintapartitura --new OUT [--instrument ID]… [--title T] [--composer C] [--key SHARPS]
 //! [--time 3/4] [--measures N]` writes an empty score; flats are a negative key.
 //! `--export-settings FILE` and `--import-settings FILE` move the settings to another computer.
@@ -37,6 +38,11 @@ fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> 
 }
 
 enum Change {
+    Slur,
+    Unslur,
+    Key(i8),
+    Meter(u8, u8),
+    Dynamic(Option<String>),
     Pitch(PitchChange),
     Write(Step),
     Length(NoteValue, u8),
@@ -77,6 +83,10 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
         Change::Rest
     } else if kind == "triplet" {
         Change::Triplet
+    } else if kind == "slur" {
+        Change::Slur
+    } else if kind == "unslur" {
+        Change::Unslur
     } else {
         let value = fields.next()?;
         let by = || value.parse::<i8>().ok();
@@ -85,6 +95,12 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "half" => Change::Pitch(PitchChange::Semitone(by()?)),
             "octave" => Change::Pitch(PitchChange::Octave(by()?)),
             "write" => Change::Write(letter(value)?),
+            "key" => Change::Key(by()?),
+            "meter" => {
+                let (beats, unit) = value.split_once('/')?;
+                Change::Meter(beats.parse().ok()?, unit.parse().ok()?)
+            }
+            "dynamic" => Change::Dynamic((value != "none").then(|| value.to_owned())),
             "chord" => Change::Chord(letter(value)?),
             "length" => {
                 let plain = value.trim_end_matches('.');
@@ -172,6 +188,11 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Tie => document.tie(note).map(|_| ()),
                     Change::Rest => document.write_rest(note, None),
                     Change::Triplet => document.triplet(note),
+                    Change::Slur => document.slur(note),
+                    Change::Unslur => document.unslur(note),
+                    Change::Key(fifths) => document.set_key(note, fifths),
+                    Change::Meter(beats, unit) => document.set_meter(note.measure, beats, unit),
+                    Change::Dynamic(mark) => document.set_dynamic(note, mark.as_deref()),
                 }
                 .map_err(|e| format!("{}: {e}", value.display()))?;
             }

@@ -106,6 +106,8 @@ pub fn describe(lang: Lang, error: &Error) -> String {
     let text = match edit {
         EditError::Encoding => "only UTF-8 files can be edited",
         EditError::NoNote => "there is no such note",
+        EditError::MeterNotes => "the meter of a measure with notes cannot be changed",
+        EditError::NothingToSlur => "there is no note to slur to",
         EditError::CannotAddPart => "an instrument cannot be added to this score",
         EditError::OnlyPart => "a score keeps at least one instrument",
         EditError::Unpitched => "an unpitched note has no pitch to change",
@@ -303,6 +305,36 @@ impl Document {
         let to = self.editor.tie(note)?;
         self.laid_out_again()?;
         Ok(to)
+    }
+
+    /// The key from the note's measure on, as the note's part reads it; see [`Editor::set_key`].
+    pub fn set_key(&mut self, at: NoteRef, fifths: i8) -> Result<(), Error> {
+        self.editor.set_key(at.measure, at.part, fifths)?;
+        self.laid_out_again()
+    }
+
+    /// The meter from a measure on; see [`Editor::set_meter`].
+    pub fn set_meter(&mut self, measure: usize, beats: u8, beat_type: u8) -> Result<(), Error> {
+        self.editor.set_meter(measure, beats, beat_type)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_dynamic`].
+    pub fn set_dynamic(&mut self, note: NoteRef, mark: Option<&str>) -> Result<(), Error> {
+        self.editor.set_dynamic(note, mark)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::slur`].
+    pub fn slur(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.slur(note)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::unslur`].
+    pub fn unslur(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.unslur(note)?;
+        self.laid_out_again()
     }
 
     /// See [`Editor::write_rest`].

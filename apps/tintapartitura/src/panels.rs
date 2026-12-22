@@ -11,6 +11,19 @@ use tintapartitura::text::{fill, tr};
 /// The measures on one line of the map.
 const ACROSS: usize = 4;
 
+/// The dynamics the panel offers, with their commands.
+const DYNAMICS: [(&str, &str); 6] = [
+    ("note.dynamic_pp", "pp"),
+    ("note.dynamic_p", "p"),
+    ("note.dynamic_mp", "mp"),
+    ("note.dynamic_mf", "mf"),
+    ("note.dynamic_f", "f"),
+    ("note.dynamic_ff", "ff"),
+];
+
+/// The meters the panel offers.
+const METERS: [(u8, u8); 9] = [(2, 4), (3, 4), (4, 4), (5, 4), (2, 2), (3, 8), (6, 8), (9, 8), (12, 8)];
+
 /// A heading of a panel.
 fn heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(6.0);
@@ -36,12 +49,6 @@ impl Viewer {
                     go = Some((i, here.unwrap_or(0)));
                 }
             }
-            if parts.len() > 1 && self.selected.is_some() {
-                let name = parts.get(part).map(String::as_str).unwrap_or_default();
-                if ui.button(fill(lang, "Remove “{name}”", "name", name)).clicked() {
-                    remove = Some(part);
-                }
-            }
             ui.menu_button(tr(lang, "Add an instrument"), |ui| {
                 for instrument in &INSTRUMENTS {
                     if ui.button(tr(lang, instrument.name)).clicked() {
@@ -49,6 +56,12 @@ impl Viewer {
                     }
                 }
             });
+            if parts.len() > 1 && self.selected.is_some() {
+                let name = parts.get(part).map(String::as_str).unwrap_or_default();
+                if ui.button(fill(lang, "Remove “{name}”", "name", name)).clicked() {
+                    remove = Some(part);
+                }
+            }
             heading(ui, tr(lang, "Measure map"));
             egui::Grid::new("measure map").spacing([4.0, 4.0]).show(ui, |ui| {
                 for (i, (number, filled)) in map.iter().enumerate() {
@@ -97,6 +110,7 @@ impl Viewer {
         let Some(name) = document.name_of(note) else { return };
         let (meter, fifths) = document.signature_at(note.part, note.measure);
         let mut command = None;
+        let (mut key, mut new_meter) = (None, None);
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             heading(ui, if name.rest { tr(lang, "Rest") } else { tr(lang, "Note") });
             if !name.rest {
@@ -136,22 +150,64 @@ impl Viewer {
             {
                 command = Some("note.dot");
             }
+            if !name.rest {
+                heading(ui, tr(lang, "Dynamics"));
+                ui.horizontal_wrapped(|ui| {
+                    for (id, mark) in DYNAMICS {
+                        if self.panel_button(ui, id, mark, false) {
+                            command = Some(id);
+                        }
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    for (id, label) in [("note.slur", "Slur"), ("note.unslur", "Remove slur")] {
+                        if ui.button(tr(lang, label)).clicked() {
+                            command = Some(id);
+                        }
+                    }
+                });
+            }
             ui.separator();
             if let Some((beats, unit)) = meter {
                 heading(ui, tr(lang, "Time signature"));
                 let beats: Vec<String> = beats.iter().map(u32::to_string).collect();
-                ui.label(format!("{}/{unit}", beats.join("+")));
+                let now = format!("{}/{unit}", beats.join("+"));
+                egui::ComboBox::from_id_salt("meter").selected_text(&now).show_ui(ui, |ui| {
+                    for (beats, unit) in METERS {
+                        let text = format!("{beats}/{unit}");
+                        if ui.selectable_label(text == now, &text).clicked() && text != now {
+                            new_meter = Some((beats, unit));
+                        }
+                    }
+                });
             }
             heading(ui, tr(lang, "Key signature"));
             // "0" alone says nothing: with no signs, say so.
-            ui.label(if fifths == 0 {
-                format!("{} (C / Am)", tr(lang, "No sharps or flats"))
-            } else {
-                key_label(fifths)
+            let label = |fifths: i8| {
+                if fifths == 0 {
+                    format!("{} (C / Am)", tr(lang, "No sharps or flats"))
+                } else {
+                    key_label(fifths)
+                }
+            };
+            egui::ComboBox::from_id_salt("key").selected_text(label(fifths)).show_ui(ui, |ui| {
+                for choice in -7..=7 {
+                    if ui.selectable_label(choice == fifths, label(choice)).clicked() && choice != fifths {
+                        key = Some(choice);
+                    }
+                }
             });
         });
         if let Some(command) = command {
             self.run(ui.ctx(), command);
+        }
+        if let Some(fifths) = key {
+            let result = self.document.as_mut().map(|d| d.set_key(note, fifths));
+            self.edited(result);
+        }
+        if let Some((beats, unit)) = new_meter {
+            let result = self.document.as_mut().map(|d| d.set_meter(note.measure, beats, unit));
+            self.edited(result);
         }
     }
 
