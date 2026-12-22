@@ -114,6 +114,8 @@ pub struct Document {
     options: Options,
     pages: Vec<Page>,
     editor: Editor,
+    /// The file that was opened, until a copy of it has been put aside.
+    unbacked: Option<PathBuf>,
 }
 
 /// What a note is, for telling the user which one is selected.
@@ -131,7 +133,9 @@ impl Document {
             return Err(Error::TooLarge);
         }
         let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        Self::from_bytes(std::fs::read(path)?, name)
+        let mut document = Self::from_bytes(std::fs::read(path)?, name)?;
+        document.unbacked = Some(path.to_owned());
+        Ok(document)
     }
 
     pub fn from_bytes(bytes: Vec<u8>, title: String) -> Result<Self, Error> {
@@ -144,6 +148,7 @@ impl Document {
             options,
             pages,
             editor,
+            unbacked: None,
         })
     }
 
@@ -183,9 +188,17 @@ impl Document {
     }
 
     /// Writes the score as MusicXML, in the form it was opened in. The file at `path` is
-    /// replaced only once the new one is written whole.
+    /// replaced only once the new one is written whole. Before the first save over the opened
+    /// file, that file is copied beside itself with `.bak` added to its name; if it cannot be,
+    /// nothing is saved.
     pub fn save(&mut self, path: &Path) -> Result<(), Error> {
         let bytes = self.editor.save()?;
+        if self.unbacked.as_deref() == Some(path) && path.exists() {
+            let mut backup = path.as_os_str().to_owned();
+            backup.push(".bak");
+            std::fs::copy(path, backup)?;
+            self.unbacked = None;
+        }
         let mut partial = path.as_os_str().to_owned();
         partial.push(format!(".{}.part", std::process::id()));
         let partial = PathBuf::from(partial);

@@ -19,6 +19,7 @@ another computer through Settings › Export and Import, or `--export-settings` 
 Click a note to select it. ← and → move between notes, ↑ and ↓ change the note by a letter,
 Ctrl with ↑ ↓ by an octave, Alt with ↑ ↓ by a half step, Esc deselects. Ctrl+Z undoes, Ctrl+S saves.
 Saving changes only the pitches and accidentals you edited; the rest of the file stays as it was.
+The first save over an opened file keeps the old one beside it with `.bak` added to its name.
 Without a window: `--change PART:MEASURE:NOTE:step|half|octave:N … --save OUT`.
 
 Ukrainian and Spanish come from a checkout of craft-i18n beside this repository, at the commit in

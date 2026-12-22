@@ -43,3 +43,20 @@ fn a_clicked_note_is_changed_redrawn_and_saved() {
     assert_eq!(saved.name_of(note).unwrap().pitch, "D5");
     assert!(!document.is_modified() && !saved.undo().unwrap());
 }
+
+#[test]
+fn the_opened_file_is_kept_as_a_backup_however_often_it_is_saved_over() {
+    let path = std::env::temp_dir().join(format!("tintapartitura-backup-{}.musicxml", std::process::id()));
+    let backup = std::path::PathBuf::from(format!("{}.bak", path.display()));
+    std::fs::write(&path, SCORE).unwrap();
+    let mut document = Document::open(&path).unwrap();
+    let note = document.neighbour(None, true).unwrap();
+    for _ in 0..2 {
+        document.change_pitch(note, craft_notation::PitchChange::Step(1)).unwrap();
+        document.save(&path).unwrap();
+    }
+    let kept = std::fs::read_to_string(&backup).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::remove_file(&backup).unwrap();
+    assert_eq!(kept, SCORE);
+}
