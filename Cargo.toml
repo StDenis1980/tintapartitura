@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["apps/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+rust-version = "1.95"
+repository = "https://github.com/StDenis1980/tintapartitura"
+
+# craft-libs fork until the two crates are merged upstream; all at one rev.
+[workspace.dependencies]
+craft-notation = { git = "https://github.com/StDenis1980/craft-libs", rev = "61bf8294fbd6477bc89e52679dc8cf671f745740" }
+craft-engrave = { git = "https://github.com/StDenis1980/craft-libs", rev = "61bf8294fbd6477bc89e52679dc8cf671f745740", features = ["pdf"] }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
+resvg = "0.48"
+rfd = "0.17"
+thiserror = "2"
+
+# As craft-libs does: its own krilla, and the winit the storytold egui is written against.
+# A patch is not inherited through a git dependency.
+[patch.crates-io]
+winit = { git = "https://github.com/storytold/winit.git", rev = "3fd7ae64762f82a73b78bd24f453f82c4291067d" }
+krilla = { git = "https://github.com/StDenis1980/craft-libs", rev = "61bf8294fbd6477bc89e52679dc8cf671f745740" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
