@@ -1,0 +1,4 @@
+# Interface translations: a checkout of craft-i18n beside this one, at the commit in craft-i18n.rev.
+# Without it the program builds in English. A CRAFT_I18N_DIR in the environment wins.
+[env]
+CRAFT_I18N_DIR = { value = "../craft-i18n", relative = true }
