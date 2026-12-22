@@ -4,6 +4,7 @@
 use craft_notation::NoteValue;
 use eframe::egui;
 
+use crate::new_score::key_label;
 use crate::window::{LENGTHS, Viewer};
 use tintapartitura::text::{fill, tr};
 
@@ -13,7 +14,7 @@ const ACROSS: usize = 4;
 /// A heading of a panel.
 fn heading(ui: &mut egui::Ui, text: &str) {
     ui.add_space(6.0);
-    ui.label(egui::RichText::new(text).small().strong().weak());
+    ui.label(egui::RichText::new(text).strong());
 }
 
 impl Viewer {
@@ -39,7 +40,10 @@ impl Viewer {
                 for (i, (number, filled)) in map.iter().enumerate() {
                     let mut text = egui::RichText::new(number);
                     // Measures that have notes stand out, in weight as well as in colour.
-                    text = if *filled { text.strong() } else { text.weak() };
+                    // The chosen one keeps the colour written on the accent.
+                    if here != Some(i) {
+                        text = if *filled { text.strong() } else { text.weak() };
+                    }
                     let button = egui::Button::selectable(here == Some(i), text).min_size(egui::vec2(34.0, 28.0));
                     let button = if *filled && here != Some(i) {
                         button.fill(ui.visuals().widgets.inactive.weak_bg_fill)
@@ -119,10 +123,11 @@ impl Viewer {
                 ui.label(format!("{}/{unit}", beats.join("+")));
             }
             heading(ui, tr(lang, "Key signature"));
-            ui.label(match fifths {
-                0 => "0".to_owned(),
-                n if n > 0 => format!("{n} ♯"),
-                n => format!("{} ♭", n.unsigned_abs()),
+            // "0" alone says nothing: with no signs, say so.
+            ui.label(if fifths == 0 {
+                format!("{} (C / Am)", tr(lang, "No sharps or flats"))
+            } else {
+                key_label(fifths)
             });
         });
         if let Some(command) = command {
@@ -160,7 +165,12 @@ impl Viewer {
         let x = if left { icon.left() + 6.0 } else { icon.right() - 6.0 };
         painter.line_segment([egui::pos2(x, icon.top()), egui::pos2(x, icon.bottom())], line);
         if response.has_focus() {
-            painter.rect_stroke(rect, 6.0, ui.visuals().selection.stroke, egui::StrokeKind::Outside);
+            painter.rect_stroke(
+                rect,
+                6.0,
+                egui::Stroke::new(1.5, ui.visuals().hyperlink_color),
+                egui::StrokeKind::Outside,
+            );
         }
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, shown, &name));
         if response.on_hover_text(&name).clicked() {

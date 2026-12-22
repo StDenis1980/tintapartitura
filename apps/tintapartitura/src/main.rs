@@ -13,6 +13,7 @@ mod bar;
 mod new_score;
 mod panels;
 mod shortcuts;
+mod theme;
 mod window;
 
 use std::path::PathBuf;

@@ -131,6 +131,38 @@ impl Viewer {
         }
     }
 
+    /// The colour themes and the light or dark mode.
+    fn theme_menu(&mut self, ui: &mut egui::Ui) {
+        let general = self.store.get().general.clone();
+        let mut picked = None;
+        ui.menu_button(tr(self.lang, "Theme"), |ui| {
+            for theme in &crate::theme::THEMES {
+                let command = format!("view.theme.{}", theme.id);
+                let chosen = crate::theme::named(&general.theme).id == theme.id;
+                ui.horizontal(|ui| {
+                    // The dot shows the colour; the name beside it says which it is.
+                    let (dot, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                    let tones = if ui.visuals().dark_mode { &theme.dark } else { &theme.light };
+                    ui.painter().circle_filled(dot.center(), 6.0, tones.accent);
+                    if ui.radio(chosen, self.name_of_command(&command)).clicked() {
+                        picked = Some(command.clone());
+                    }
+                });
+            }
+            ui.separator();
+            for mode in ["system", "light", "dark"] {
+                let command = format!("view.mode.{mode}");
+                let chosen = general.mode == mode || (mode == "system" && general.mode.is_empty());
+                if ui.radio(chosen, self.name_of_command(&command)).clicked() {
+                    picked = Some(command);
+                }
+            }
+        });
+        if let Some(command) = picked {
+            self.run(ui.ctx(), &command);
+        }
+    }
+
     /// The name of a command in the language of the window.
     pub fn name_of_command(&self, command: &str) -> String {
         tr(self.lang, english(command)).to_owned()
@@ -168,6 +200,7 @@ impl Viewer {
                     self.apply_prefs(ui.ctx());
                 }
                 let general = self.store.get().general.clone();
+                self.theme_menu(ui);
                 self.panel_toggle(ui, "view.properties", general.properties_panel, false);
                 self.panel_toggle(ui, "view.parts", general.parts_panel, true);
                 let label = tr(lang, "Find a command…");
@@ -224,7 +257,8 @@ impl Viewer {
         let enabled = self.available(id, note);
         let name = tr(self.lang, english(id));
         let tip = self.key_of(id).map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"));
-        let color = ui.visuals().widgets.inactive.text_color();
+        // The button gives the colour, so the sign stays readable on a chosen one.
+        let color = egui::Color32::PLACEHOLDER;
         let mut text = egui::text::LayoutJob::default();
         if let Some(sign) = sign {
             let format = egui::TextFormat {

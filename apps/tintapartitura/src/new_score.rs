@@ -56,7 +56,7 @@ impl Default for NewScoreDialog {
     }
 }
 
-fn key_label(fifths: i8) -> String {
+pub fn key_label(fifths: i8) -> String {
     let signs = match fifths {
         0 => "0".to_owned(),
         n if n > 0 => format!("{n} ♯"),

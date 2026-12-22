@@ -21,6 +21,9 @@ pub struct General {
     /// A language code, or empty for the system's language.
     pub language: String,
     pub zoom: f32,
+    /// The colour theme, and "light", "dark" or empty for the system's choice.
+    pub theme: String,
+    pub mode: String,
     /// Whether the parts panel and the properties panel are shown.
     pub parts_panel: bool,
     pub properties_panel: bool,
@@ -31,6 +34,8 @@ impl Default for General {
         Self {
             language: String::new(),
             zoom: 1.1,
+            theme: "violet".into(),
+            mode: String::new(),
             parts_panel: true,
             properties_panel: true,
         }
@@ -71,7 +76,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 52] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 61] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
@@ -120,6 +125,15 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 52] = [
     ("view.actual_size", "Actual Size", Some("Cmd+0")),
     ("view.parts", "Parts panel", None),
     ("view.properties", "Properties panel", None),
+    ("view.theme.violet", "Theme: Violet", None),
+    ("view.theme.terracotta", "Theme: Terracotta", None),
+    ("view.theme.sea", "Theme: Sea", None),
+    ("view.theme.olive", "Theme: Olive", None),
+    ("view.theme.azulejo", "Theme: Azulejo", None),
+    ("view.theme.graphite", "Theme: Graphite", None),
+    ("view.mode.system", "As the system", None),
+    ("view.mode.light", "Light", None),
+    ("view.mode.dark", "Dark", None),
     ("app.search", "Find a command…", Some("Cmd+K")),
     ("app.shortcuts", "Keyboard Shortcuts…", Some("Cmd+Alt+K")),
     ("app.export_settings", "Export Settings…", None),

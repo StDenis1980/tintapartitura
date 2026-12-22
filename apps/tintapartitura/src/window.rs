@@ -11,6 +11,7 @@ use eframe::egui;
 use crate::bar::{Search, Tab};
 use crate::new_score::{Answer, NewScoreDialog};
 use crate::shortcuts::ShortcutEditor;
+use crate::theme;
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{fill, tr};
 use tintapartitura::{Document, Fonts};
@@ -72,8 +73,9 @@ pub fn length_of(command: &str) -> Option<NoteValue> {
     LENGTHS.iter().find(|l| l.0 == command).map(|l| l.1)
 }
 
-/// A dashed note head and stem, `space` being the distance between two staff lines.
-fn draw_ghost(painter: &egui::Painter, middle: egui::Pos2, space: f32) {
+/// A dashed note of the next length: a filled head from the quarter down, no stem on a whole
+/// note. `space` is the distance between two staff lines.
+fn draw_ghost(painter: &egui::Painter, middle: egui::Pos2, space: f32, colour: egui::Color32, length: NoteValue) {
     let (wide, high) = (0.65 * space, 0.48 * space);
     let head: Vec<egui::Pos2> = (0u8..=24)
         .map(|i| {
@@ -82,10 +84,15 @@ fn draw_ghost(painter: &egui::Painter, middle: egui::Pos2, space: f32) {
         })
         .collect();
     let stem = [middle + egui::vec2(wide, 0.0), middle + egui::vec2(wide, -3.5 * space)];
-    // The pages are white in every theme, so the shadow keeps one colour.
-    let line = egui::Stroke::new(1.5, egui::Color32::from_rgb(0x8A, 0x3F, 0x9E));
+    let line = egui::Stroke::new(1.5, colour);
+    if !matches!(length, NoteValue::Whole | NoteValue::Half) {
+        let pale = colour.gamma_multiply(0.4);
+        painter.add(egui::Shape::convex_polygon(head.clone(), pale, egui::Stroke::NONE));
+    }
     painter.extend(egui::Shape::dashed_line(&head, line, 3.0, 2.0));
-    painter.extend(egui::Shape::dashed_line(&stem, line, 3.0, 2.0));
+    if length != NoteValue::Whole {
+        painter.extend(egui::Shape::dashed_line(&stem, line, 3.0, 2.0));
+    }
 }
 
 struct PrintDialog {
@@ -240,6 +247,14 @@ impl Viewer {
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
             "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
             "view.actual_size" => self.set_zoom(1.0),
+            _ if command.starts_with("view.theme.") => {
+                let theme = command.trim_start_matches("view.theme.").to_owned();
+                self.store.update(|prefs| prefs.general.theme = theme);
+            }
+            _ if command.starts_with("view.mode.") => {
+                let mode = command.trim_start_matches("view.mode.").to_owned();
+                self.store.update(|prefs| prefs.general.mode = mode);
+            }
             "view.parts" => {
                 self.store.update(|prefs| prefs.general.parts_panel = !prefs.general.parts_panel);
             }
@@ -826,6 +841,9 @@ impl Viewer {
         let chosen = self.selected.and_then(|note| document.place_of(note));
         let reveal = std::mem::take(&mut self.reveal);
         let ghost = self.ghost();
+        let next = self.next_length();
+        // The pages are white in every theme, so what marks them takes the light accent.
+        let colour = theme::named(&self.store.get().general.theme).light.accent;
         let unit = document.unit() * self.zoom;
         let mut clicked = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
@@ -864,13 +882,11 @@ impl Viewer {
                             .paint_at(ui, rect);
                     }
                     if let Some(mark) = mark {
-                        // The pages are white in every theme, so the mark keeps one colour.
-                        let colour = egui::Color32::from_rgb(0x8A, 0x3F, 0x9E);
                         ui.painter()
                             .rect_stroke(mark, 3.0, egui::Stroke::new(2.0, colour), egui::StrokeKind::Outside);
                     }
                     if let Some((_, x, y)) = ghost.filter(|g| g.0 == index) {
-                        draw_ghost(ui.painter(), rect.min + egui::vec2(x, y) * self.zoom, unit);
+                        draw_ghost(ui.painter(), rect.min + egui::vec2(x, y) * self.zoom, unit, colour, next);
                     }
                     ui.add_space(16.0);
                 }
@@ -879,6 +895,12 @@ impl Viewer {
         if let Some(note) = clicked {
             self.select(note);
         }
+    }
+
+    /// The length the next letter writes: the one picked, else that of the selected note.
+    fn next_length(&self) -> NoteValue {
+        let selected = || self.document.as_ref()?.name_of(self.selected?)?.length;
+        self.pen.or_else(selected).map_or(NoteValue::Quarter, |l| l.0)
     }
 
     /// What the next letter will do, as a heading and a sentence.
@@ -895,7 +917,7 @@ impl Viewer {
                 format!("{heading}, {}", name.part)
             }
         };
-        let length = self.pen.or(name.length).map_or(NoteValue::Quarter, |l| l.0);
+        let length = self.next_length();
         let length = LENGTHS
             .iter()
             .find(|l| l.1 == length)
@@ -949,6 +971,8 @@ impl Viewer {
 
 impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        let general = &self.store.get().general;
+        theme::apply(ui.ctx(), &general.theme, &general.mode);
         self.commands(ui);
         if std::mem::take(&mut self.repaint) {
             ui.ctx().request_repaint();
