@@ -22,5 +22,8 @@ Saving changes only the pitches and accidentals you edited; the rest of the file
 The first save over an opened file keeps the old one beside it with `.bak` added to its name.
 Without a window: `--change PART:MEASURE:NOTE:step|half|octave:N … --save OUT`.
 
+AI assistants: `tintapartitura-cli mcp --automation-read-root DIR --automation-write-root DIR`,
+see [docs/mcp.md](docs/mcp.md).
+
 Ukrainian and Spanish come from a checkout of craft-i18n beside this repository, at the commit in
 `craft-i18n.rev`; without it the program builds in English.
