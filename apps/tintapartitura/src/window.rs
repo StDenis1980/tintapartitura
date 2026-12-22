@@ -8,30 +8,31 @@ use craft_notation::{NoteRef, NoteValue, PitchChange, Step};
 use craft_settings::SettingsStore;
 use eframe::egui;
 
+use crate::bar::{Search, Tab};
 use crate::new_score::{Answer, NewScoreDialog};
 use crate::shortcuts::ShortcutEditor;
 use tintapartitura::settings::{self, COMMANDS, Prefs};
-use tintapartitura::text::{I18N, fill, tr};
+use tintapartitura::text::{fill, tr};
 use tintapartitura::{Document, Fonts};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
 /// The lengths on the note bar: the command, the value, and what the button says.
-const LENGTHS: [(&str, NoteValue, &str); 6] = [
-    ("note.length_1", NoteValue::Whole, "1"),
-    ("note.length_2", NoteValue::Half, "1/2"),
-    ("note.length_4", NoteValue::Quarter, "1/4"),
-    ("note.length_8", NoteValue::Eighth, "1/8"),
-    ("note.length_16", NoteValue::N16, "1/16"),
-    ("note.length_32", NoteValue::N32, "1/32"),
+const LENGTHS: [(&str, NoteValue); 6] = [
+    ("note.length_1", NoteValue::Whole),
+    ("note.length_2", NoteValue::Half),
+    ("note.length_4", NoteValue::Quarter),
+    ("note.length_8", NoteValue::Eighth),
+    ("note.length_16", NoteValue::N16),
+    ("note.length_32", NoteValue::N32),
 ];
 
-struct Viewer {
+pub struct Viewer {
     fonts: Result<Fonts, String>,
-    document: Option<Document>,
+    pub document: Option<Document>,
     /// Where the open score was read from, and where Save writes.
-    path: Option<PathBuf>,
-    selected: Option<NoteRef>,
+    pub path: Option<PathBuf>,
+    pub selected: Option<NoteRef>,
     /// The selected note has just been written, so the next letter goes to the one after it.
     typed: bool,
     /// The length notes are written with while typing goes on.
@@ -47,21 +48,28 @@ struct Viewer {
     /// A drawn page and the pixel scale it was drawn at.
     pages: Vec<Option<(f32, egui::TextureHandle)>>,
     zoom: f32,
-    message: String,
-    lang: craft_i18n::Lang,
-    store: SettingsStore<Prefs>,
-    keymap: Keymap,
+    pub message: String,
+    pub lang: craft_i18n::Lang,
+    pub store: SettingsStore<Prefs>,
+    pub keymap: Keymap,
     shortcuts: Option<ShortcutEditor>,
+    pub tab: Tab,
+    pub search: Option<Search>,
     new_score: Option<NewScoreDialog>,
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
-    sent: Option<mpsc::Receiver<Result<(), String>>>,
+    pub sent: Option<mpsc::Receiver<Result<(), String>>>,
 }
 
 enum Leave {
     Close,
     Open(PathBuf),
     Show(Box<Document>),
+}
+
+/// The note length a command chooses.
+pub fn length_of(command: &str) -> Option<NoteValue> {
+    LENGTHS.iter().find(|l| l.0 == command).map(|l| l.1)
 }
 
 struct PrintDialog {
@@ -86,6 +94,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
             let prefs = store.get();
             let lang = prefs.general.lang();
             let keymap = settings::keymap(lang, craft_keymap::egui::platform(&creation.egui_ctx), prefs.shortcuts.clone());
+            crate::bar::add_music_font(&creation.egui_ctx);
             let mut viewer = Viewer {
                 fonts: Fonts::load().map_err(|e| e.to_string()),
                 document: None,
@@ -104,6 +113,8 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 store,
                 keymap,
                 shortcuts: None,
+                tab: Tab::Home,
+                search: None,
                 new_score: None,
                 printing: None,
                 sent: None,
@@ -122,7 +133,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
 
 impl Viewer {
     /// Makes the window follow settings that changed as a whole, such as after an import.
-    fn apply_prefs(&mut self, ctx: &egui::Context) {
+    pub fn apply_prefs(&mut self, ctx: &egui::Context) {
         let prefs = self.store.get();
         self.lang = prefs.general.lang();
         self.zoom = prefs.general.zoom.clamp(*ZOOM.start(), *ZOOM.end());
@@ -161,7 +172,7 @@ impl Viewer {
         }
     }
 
-    fn run(&mut self, ctx: &egui::Context, command: &str) {
+    pub fn run(&mut self, ctx: &egui::Context, command: &str) {
         match command {
             "file.new" => self.new_score = Some(NewScoreDialog::default()),
             "file.open" => self.choose_and_open(),
@@ -213,11 +224,12 @@ impl Viewer {
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
             "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
             "view.actual_size" => self.set_zoom(1.0),
+            "app.search" => self.search = Some(Search::default()),
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
             "app.import_settings" => self.import_settings(ctx),
             _ => {
-                if let Some(&(_, value, _)) = LENGTHS.iter().find(|l| l.0 == command) {
+                if let Some(&(_, value)) = LENGTHS.iter().find(|l| l.0 == command) {
                     self.set_length(value, 0);
                 }
             }
@@ -743,7 +755,8 @@ impl Viewer {
             };
         }
         // Keys belong to a dialog while it is open.
-        if self.printing.is_some() || self.shortcuts.is_some() || self.new_score.is_some() || self.asking.is_some() {
+        if self.printing.is_some() || self.shortcuts.is_some() || self.search.is_some() || self.new_score.is_some() || self.asking.is_some()
+        {
             return;
         }
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
@@ -762,154 +775,6 @@ impl Viewer {
         if let Some(path) = ui.input(|input| input.raw.dropped_files.first().map(|file| file.path().to_owned())) {
             self.open(path);
         }
-    }
-
-    fn toolbar(&mut self, ui: &mut egui::Ui) {
-        let lang = self.lang;
-        ui.horizontal_wrapped(|ui| {
-            if ui.button(tr(lang, "New score…")).clicked() {
-                self.run(ui.ctx(), "file.new");
-            }
-            if ui.button(tr(lang, "Open…")).clicked() {
-                self.choose_and_open();
-            }
-            let modified = self.document.as_ref().is_some_and(Document::is_modified);
-            if ui.add_enabled(modified, egui::Button::new(tr(lang, "Save"))).clicked() {
-                self.save(false);
-            }
-            if ui
-                .add_enabled(
-                    self.document.as_ref().is_some_and(Document::can_undo),
-                    egui::Button::new(tr(lang, "Undo")),
-                )
-                .clicked()
-            {
-                self.history(false);
-            }
-            if ui
-                .add_enabled(
-                    self.document.as_ref().is_some_and(Document::can_redo),
-                    egui::Button::new(tr(lang, "Redo")),
-                )
-                .clicked()
-            {
-                self.history(true);
-            }
-            ui.separator();
-            if ui
-                .add_enabled(self.document.is_some(), egui::Button::new(tr(lang, "Save as PDF…")))
-                .clicked()
-            {
-                self.export();
-            }
-            if ui
-                .add_enabled(
-                    self.document.is_some() && self.sent.is_none(),
-                    egui::Button::new(tr(lang, "Print…")),
-                )
-                .clicked()
-            {
-                self.show_print();
-            }
-            ui.separator();
-            if ui.button("−").on_hover_text(tr(lang, "Zoom out")).clicked() {
-                self.set_zoom(self.zoom / ZOOM_STEP);
-            }
-            if ui
-                .button(format!("{:.0}%", self.zoom * 100.0))
-                .on_hover_text(tr(lang, "Actual Size"))
-                .clicked()
-            {
-                self.set_zoom(1.0);
-            }
-            if ui.button("+").on_hover_text(tr(lang, "Zoom in")).clicked() {
-                self.set_zoom(self.zoom * ZOOM_STEP);
-            }
-            ui.separator();
-            let mut chosen = self.lang;
-            egui::ComboBox::from_id_salt("language")
-                .selected_text(I18N.name(self.lang))
-                .show_ui(ui, |ui| {
-                    for language in I18N.languages() {
-                        ui.selectable_value(&mut chosen, language, I18N.name(language));
-                    }
-                });
-            if chosen != self.lang {
-                let code = I18N.code(chosen).to_owned();
-                self.store.update(|prefs| prefs.general.language = code);
-                self.apply_prefs(ui.ctx());
-            }
-            ui.menu_button(tr(lang, "Settings"), |ui| {
-                for (command, label) in [
-                    ("file.save_as", "Save As…"),
-                    ("measure.add", "Add measure"),
-                    ("measure.remove", "Remove last measure"),
-                    ("app.shortcuts", "Keyboard Shortcuts…"),
-                    ("app.export_settings", "Export Settings…"),
-                    ("app.import_settings", "Import Settings…"),
-                ] {
-                    if ui.button(tr(lang, label)).clicked() {
-                        ui.close();
-                        self.run(ui.ctx(), command);
-                    }
-                }
-            });
-        });
-    }
-
-    /// What can be done with the selected note, each button saying its key.
-    fn note_bar(&mut self, ui: &mut egui::Ui) {
-        let lang = self.lang;
-        let Some(name) = self.selected.and_then(|n| self.document.as_ref()?.name_of(n)) else {
-            return;
-        };
-        let mut command = None;
-        ui.horizontal_wrapped(|ui| {
-            for (id, value, label) in LENGTHS {
-                let chosen = name.length.is_some_and(|l| l.0 == value);
-                if self.note_button(ui, id, label, chosen) {
-                    command = Some(id);
-                }
-            }
-            if self.note_button(ui, "note.dot", "•", name.length.is_some_and(|l| l.1 > 0)) {
-                command = Some("note.dot");
-            }
-            for (id, label) in [("note.rest", tr(lang, "Rest")), ("note.triplet", tr(lang, "Triplet"))] {
-                if self.note_button(ui, id, label, id == "note.triplet" && name.tuplet) {
-                    command = Some(id);
-                }
-            }
-            ui.separator();
-            for (id, label) in [("note.sharpen", "♯ +"), ("note.flatten", "♭ −")] {
-                if !name.rest && self.note_button(ui, id, label, false) {
-                    command = Some(id);
-                }
-            }
-            if !name.rest && self.note_button(ui, "note.tie", tr(lang, "Tie"), false) {
-                command = Some("note.tie");
-            }
-            if !name.rest && self.note_button(ui, "note.delete", tr(lang, "Delete note"), false) {
-                command = Some("note.delete");
-            }
-            ui.separator();
-            ui.label(tr(lang, "A–G: notes, Shift+A–G: chord."));
-        });
-        if let Some(command) = command {
-            self.run(ui.ctx(), command);
-        }
-    }
-
-    fn note_button(&self, ui: &mut egui::Ui, command: &str, label: &str, chosen: bool) -> bool {
-        let Some(&(_, english, _)) = COMMANDS.iter().find(|c| c.0 == command) else {
-            return false;
-        };
-        let binding = self.keymap.bindings(&CommandRef::new(command));
-        let key = binding.first().map(|b| b.trigger.chord.to_string());
-        let name = tr(self.lang, english);
-        let tip = key.map_or_else(|| name.to_owned(), |key| format!("{name} ({key})"));
-        let response = ui.add(egui::Button::selectable(chosen, label)).on_hover_text(&tip);
-        response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, &tip));
-        response.clicked()
     }
 
     fn sheets(&mut self, ui: &mut egui::Ui) {
@@ -996,19 +861,22 @@ impl eframe::App for Viewer {
         if std::mem::take(&mut self.repaint) {
             ui.ctx().request_repaint();
         }
-        egui::Panel::top("toolbar").show(ui, |ui| {
-            self.toolbar(ui);
-            self.note_bar(ui);
+        egui::Panel::top("header").show(ui, |ui| {
+            self.header(ui);
+            self.tabs(ui);
+            self.command_row(ui);
         });
         self.print_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
+        self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
         self.unsaved_dialog(ui.ctx());
         let selection = self.selection_line();
         if selection.is_some() || !self.message.is_empty() {
             egui::Panel::bottom("message").show(ui, |ui| {
                 if let Some(selection) = &selection {
-                    let response = ui.label(selection);
+                    let hint = tr(self.lang, "A–G: notes, Shift+A–G: chord.");
+                    let response = ui.label(format!("{selection}  ·  {hint}"));
                     ui.ctx()
                         .accesskit_node_builder(response.id, |node| node.set_live(egui::accesskit::Live::Polite));
                 }
