@@ -1,0 +1,94 @@
+//! What the program remembers, and the commands keys can be bound to.
+
+use craft_i18n::Lang;
+use craft_keymap::{Binding, CommandDef, Keymap, Overrides, Platform, Scope, Scopes};
+use craft_settings::{Location, Settings, SettingsStore};
+use serde::{Deserialize, Serialize};
+
+use crate::text::{I18N, tr};
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Default)]
+#[serde(default)]
+pub struct Prefs {
+    pub general: General,
+    /// Shortcuts the user changed; the rest keep their defaults.
+    pub shortcuts: Overrides,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[serde(default)]
+pub struct General {
+    /// A language code, or empty for the system's language.
+    pub language: String,
+    pub zoom: f32,
+}
+
+impl Default for General {
+    fn default() -> Self {
+        Self {
+            language: String::new(),
+            zoom: 1.0,
+        }
+    }
+}
+
+impl General {
+    pub fn lang(&self) -> Lang {
+        I18N.from_code(&self.language).unwrap_or_else(|| I18N.system_lang())
+    }
+}
+
+impl Settings for Prefs {
+    const APP_ID: &'static str = "tintapartitura";
+    const SCHEMA_VERSION: u32 = 1;
+}
+
+pub fn open() -> (SettingsStore<Prefs>, Vec<String>) {
+    let (store, report) = SettingsStore::open(Location::Auto);
+    let mut problems: Vec<String> = report.warning.into_iter().collect();
+    if let Some(damaged) = report.damaged {
+        problems.push(format!(
+            "The settings file could not be read, the defaults are used: {}",
+            damaged.display()
+        ));
+    }
+    (store, problems)
+}
+
+/// Lays the settings file at `path` over the current ones and saves them.
+pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Result<(), String> {
+    if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > craft_settings::bundle::MAX_BUNDLE_BYTES as u64 {
+        return Err("the file is too large".into());
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    store.import_bundle(&text, &[]).map_err(|e| e.to_string())?;
+    store.flush().map_err(|e| e.to_string())
+}
+
+/// Every command, with its English name and default key.
+pub const COMMANDS: [(&str, &str, Option<&str>); 9] = [
+    ("file.open", "Open…", Some("Cmd+O")),
+    ("file.save_pdf", "Save as PDF…", Some("Cmd+E")),
+    ("file.print", "Print…", Some("Cmd+P")),
+    ("view.zoom_in", "Zoom in", Some("Cmd+=")),
+    ("view.zoom_out", "Zoom out", Some("Cmd+-")),
+    ("view.actual_size", "Actual Size", Some("Cmd+0")),
+    ("app.shortcuts", "Keyboard Shortcuts…", Some("Cmd+Alt+K")),
+    ("app.export_settings", "Export Settings…", None),
+    ("app.import_settings", "Import Settings…", None),
+];
+
+/// The commands as the shortcut editor lists them, named in `lang`, with the user's changes.
+pub fn keymap(lang: Lang, platform: Platform, overrides: Overrides) -> Keymap {
+    let catalog = COMMANDS
+        .iter()
+        .map(|&(id, label, key)| {
+            let command = CommandDef::new(id, tr(lang, label), Scope::app());
+            match key.and_then(|text| Binding::parse(text).ok()) {
+                Some(binding) => command.with_default(binding),
+                None => command,
+            }
+        })
+        .collect();
+    Keymap::new(catalog, Scopes::new(), platform).with_overrides(overrides)
+}

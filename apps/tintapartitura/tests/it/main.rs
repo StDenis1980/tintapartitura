@@ -14,3 +14,12 @@ fn a_score_is_drawn_and_written_to_pdf() {
     assert!(small.rgba.chunks_exact(4).any(|p| p[0] < 128), "the page is blank");
     assert!(document.pdf(&fonts).unwrap().starts_with(b"%PDF"));
 }
+
+#[test]
+fn every_command_gets_its_default_key() {
+    use craft_keymap::{CommandRef, Platform};
+    let keymap = tintapartitura::settings::keymap(craft_i18n::Lang::EN, Platform::Windows, Default::default());
+    for (id, _, key) in tintapartitura::settings::COMMANDS {
+        assert_eq!(keymap.bindings(&CommandRef::new(id)).is_empty(), key.is_none(), "{id}");
+    }
+}

@@ -3,19 +3,17 @@
 use std::path::PathBuf;
 use std::sync::mpsc;
 
+use craft_keymap::{CommandRef, Keymap};
+use craft_settings::SettingsStore;
 use eframe::egui;
+
+use crate::shortcuts::ShortcutEditor;
+use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
 use tintapartitura::{Document, Fonts};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
-
-const OPEN: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::O);
-const EXPORT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::E);
-const PRINT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::P);
-const ZOOM_IN: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Plus);
-const ZOOM_OUT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Minus);
-const ZOOM_RESET: egui::KeyboardShortcut = egui::KeyboardShortcut::new(egui::Modifiers::COMMAND, egui::Key::Num0);
 
 struct Viewer {
     fonts: Result<Fonts, String>,
@@ -25,6 +23,9 @@ struct Viewer {
     zoom: f32,
     message: String,
     lang: craft_i18n::Lang,
+    store: SettingsStore<Prefs>,
+    keymap: Keymap,
+    shortcuts: Option<ShortcutEditor>,
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
     sent: Option<mpsc::Receiver<Result<(), String>>>,
@@ -47,14 +48,21 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
     eframe::run_native(
         "Tinta Partitura",
         options,
-        Box::new(|_| {
+        Box::new(|creation| {
+            let (store, problems) = settings::open();
+            let prefs = store.get();
+            let lang = prefs.general.lang();
+            let keymap = settings::keymap(lang, craft_keymap::egui::platform(&creation.egui_ctx), prefs.shortcuts.clone());
             let mut viewer = Viewer {
                 fonts: Fonts::load().map_err(|e| e.to_string()),
                 document: None,
                 pages: Vec::new(),
-                zoom: 1.0,
-                message: String::new(),
-                lang: I18N.system_lang(),
+                zoom: prefs.general.zoom.clamp(*ZOOM.start(), *ZOOM.end()),
+                message: problems.join(" "),
+                lang,
+                store,
+                keymap,
+                shortcuts: None,
                 printing: None,
                 sent: None,
             };
@@ -71,6 +79,102 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
 }
 
 impl Viewer {
+    /// Makes the window follow settings that changed as a whole, such as after an import.
+    fn apply_prefs(&mut self, ctx: &egui::Context) {
+        let prefs = self.store.get();
+        self.lang = prefs.general.lang();
+        self.zoom = prefs.general.zoom.clamp(*ZOOM.start(), *ZOOM.end());
+        self.keymap = settings::keymap(self.lang, craft_keymap::egui::platform(ctx), prefs.shortcuts.clone());
+    }
+
+    fn export_settings(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("JSON", &["json"])
+            .set_file_name("tintapartitura-settings.json")
+            .save_file()
+        else {
+            return;
+        };
+        let written = self
+            .store
+            .export_bundle(&[])
+            .map_err(|e| e.to_string())
+            .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
+        self.message = match written {
+            Ok(()) => fill(self.lang, "Saved {path}", "path", &path.display().to_string()),
+            Err(error) => error,
+        };
+    }
+
+    fn import_settings(&mut self, ctx: &egui::Context) {
+        let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else {
+            return;
+        };
+        match settings::import(&mut self.store, &path) {
+            Ok(()) => {
+                self.apply_prefs(ctx);
+                self.message = tr(self.lang, "Settings imported").to_owned();
+            }
+            Err(error) => self.message = fill(self.lang, "Could not import the settings: {error}", "error", &error),
+        }
+    }
+
+    fn run(&mut self, ctx: &egui::Context, command: &str) {
+        match command {
+            "file.open" => self.choose_and_open(),
+            "file.save_pdf" => self.export(),
+            "file.print" => self.show_print(),
+            "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
+            "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
+            "view.actual_size" => self.set_zoom(1.0),
+            "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
+            "app.export_settings" => self.export_settings(),
+            "app.import_settings" => self.import_settings(ctx),
+            _ => {}
+        }
+    }
+
+    /// The command whose key was pressed this frame, the key taken from the input.
+    fn pressed(&self, ui: &egui::Ui) -> Option<&'static str> {
+        let platform = self.keymap.platform();
+        ui.input_mut(|input| {
+            for (index, event) in input.events.iter().enumerate() {
+                let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = event
+                else {
+                    continue;
+                };
+                let found = COMMANDS.iter().find(|(id, ..)| {
+                    self.keymap
+                        .bindings(&CommandRef::new(*id))
+                        .iter()
+                        .any(|binding| craft_keymap::egui::matches(&binding.trigger.chord, *key, modifiers, platform))
+                });
+                if let Some(&(id, ..)) = found {
+                    input.events.remove(index);
+                    return Some(id);
+                }
+            }
+            None
+        })
+    }
+
+    fn shortcut_dialog(&mut self, ctx: &egui::Context) {
+        let Some(editor) = &mut self.shortcuts else { return };
+        let (open, changed) = editor.show(ctx, &mut self.keymap, self.lang);
+        if !open {
+            self.shortcuts = None;
+        }
+        if changed {
+            let overrides = self.keymap.overrides().clone();
+            self.store.update(|prefs| prefs.shortcuts = overrides);
+        }
+    }
+
     fn open(&mut self, path: PathBuf) {
         match Document::open(&path) {
             Ok(document) => {
@@ -208,28 +312,12 @@ impl Viewer {
                 Err(error) => fill(self.lang, "Could not print: {error}", "error", &error),
             };
         }
-        // Keys belong to the dialog while it is open.
-        if self.printing.is_some() {
+        // Keys belong to a dialog while it is open.
+        if self.printing.is_some() || self.shortcuts.is_some() {
             return;
         }
-        let pressed = |shortcut| ui.input_mut(|input| input.consume_shortcut(shortcut));
-        if pressed(&OPEN) {
-            self.choose_and_open();
-        }
-        if pressed(&PRINT) {
-            self.show_print();
-        }
-        if pressed(&EXPORT) {
-            self.export();
-        }
-        if pressed(&ZOOM_IN) {
-            self.set_zoom(self.zoom * ZOOM_STEP);
-        }
-        if pressed(&ZOOM_OUT) {
-            self.set_zoom(self.zoom / ZOOM_STEP);
-        }
-        if pressed(&ZOOM_RESET) {
-            self.set_zoom(1.0);
+        if let Some(command) = self.pressed(ui) {
+            self.run(ui.ctx(), command);
         }
         let pinch = ui.input(egui::InputState::zoom_delta);
         if pinch != 1.0 {
@@ -276,13 +364,31 @@ impl Viewer {
                 self.set_zoom(self.zoom * ZOOM_STEP);
             }
             ui.separator();
+            let mut chosen = self.lang;
             egui::ComboBox::from_id_salt("language")
                 .selected_text(I18N.name(self.lang))
                 .show_ui(ui, |ui| {
                     for language in I18N.languages() {
-                        ui.selectable_value(&mut self.lang, language, I18N.name(language));
+                        ui.selectable_value(&mut chosen, language, I18N.name(language));
                     }
                 });
+            if chosen != self.lang {
+                let code = I18N.code(chosen).to_owned();
+                self.store.update(|prefs| prefs.general.language = code);
+                self.apply_prefs(ui.ctx());
+            }
+            ui.menu_button(tr(lang, "Settings"), |ui| {
+                for (command, label) in [
+                    ("app.shortcuts", "Keyboard Shortcuts…"),
+                    ("app.export_settings", "Export Settings…"),
+                    ("app.import_settings", "Import Settings…"),
+                ] {
+                    if ui.button(tr(lang, label)).clicked() {
+                        ui.close();
+                        self.run(ui.ctx(), command);
+                    }
+                }
+            });
         });
     }
 
@@ -331,9 +437,24 @@ impl eframe::App for Viewer {
         self.commands(ui);
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         self.print_dialog(ui.ctx());
+        self.shortcut_dialog(ui.ctx());
         if !self.message.is_empty() {
             egui::Panel::bottom("message").show(ui, |ui| ui.label(&self.message));
         }
         egui::CentralPanel::default().show(ui, |ui| self.sheets(ui));
+        if (self.store.get().general.zoom - self.zoom).abs() > f32::EPSILON {
+            let zoom = self.zoom;
+            self.store.update(|prefs| prefs.general.zoom = zoom);
+        }
+        self.store.tick(std::time::Instant::now());
+        if self.store.is_dirty() {
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis(600));
+        }
+    }
+
+    fn on_exit(&mut self) {
+        if let Err(error) = self.store.flush() {
+            log::warn!("settings were not saved: {error}");
+        }
     }
 }

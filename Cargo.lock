@@ -211,7 +211,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -896,6 +896,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-atomic"
+version = "0.1.0"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=598639968fd97138608a6683b27f79dc6975b0a5#598639968fd97138608a6683b27f79dc6975b0a5"
+dependencies = [
+ "rustix 1.1.7",
+]
+
+[[package]]
 name = "craft-dds"
 version = "0.1.0"
 source = "git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740#61bf8294fbd6477bc89e52679dc8cf671f745740"
@@ -926,13 +934,55 @@ dependencies = [
 [[package]]
 name = "craft-host"
 version = "0.1.0"
-source = "git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740#61bf8294fbd6477bc89e52679dc8cf671f745740"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=598639968fd97138608a6683b27f79dc6975b0a5#598639968fd97138608a6683b27f79dc6975b0a5"
 dependencies = [
  "bitflags 2.13.2",
- "craft-i18n",
+ "craft-i18n 0.1.0 (git+https://github.com/StDenis1980/craft-libs?rev=598639968fd97138608a6683b27f79dc6975b0a5)",
  "serde",
  "toml",
  "web-time",
+]
+
+[[package]]
+name = "craft-host"
+version = "0.1.0"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740#61bf8294fbd6477bc89e52679dc8cf671f745740"
+dependencies = [
+ "bitflags 2.13.2",
+ "craft-i18n 0.1.0 (git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740)",
+ "egui",
+ "serde",
+ "toml",
+ "web-time",
+]
+
+[[package]]
+name = "craft-i18n"
+version = "0.1.0"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=598639968fd97138608a6683b27f79dc6975b0a5#598639968fd97138608a6683b27f79dc6975b0a5"
+dependencies = [
+ "brotli",
+ "brotli-decompressor",
+ "chrono",
+ "fixed_decimal",
+ "icu_calendar",
+ "icu_datetime",
+ "icu_decimal",
+ "icu_locale_core",
+ "icu_locale_fallback",
+ "icu_normalizer",
+ "icu_plurals",
+ "icu_properties",
+ "icu_provider",
+ "icu_provider_adapters",
+ "icu_provider_blob",
+ "icu_time",
+ "log",
+ "objc2-foundation 0.3.2",
+ "sys-locale",
+ "unicode-bidi",
+ "windows-registry 0.6.1",
+ "writeable",
 ]
 
 [[package]]
@@ -1002,6 +1052,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-keymap"
+version = "0.1.0"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740#61bf8294fbd6477bc89e52679dc8cf671f745740"
+dependencies = [
+ "craft-host 0.1.0 (git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740)",
+ "craft-i18n 0.1.0 (git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740)",
+ "craft-tracked",
+ "craft-ui-macros",
+ "craft-xml",
+ "egui",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "craft-metadata"
 version = "0.1.0"
 source = "git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740#61bf8294fbd6477bc89e52679dc8cf671f745740"
@@ -1052,7 +1117,7 @@ name = "craft-print"
 version = "0.1.0"
 source = "git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740#61bf8294fbd6477bc89e52679dc8cf671f745740"
 dependencies = [
- "craft-host",
+ "craft-host 0.1.0 (git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740)",
  "craft-winprint-gdi",
  "js-sys",
  "log",
@@ -1065,6 +1130,23 @@ dependencies = [
  "web-sys",
  "winprint",
  "winsafe",
+]
+
+[[package]]
+name = "craft-settings"
+version = "0.1.0"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=598639968fd97138608a6683b27f79dc6975b0a5#598639968fd97138608a6683b27f79dc6975b0a5"
+dependencies = [
+ "craft-atomic",
+ "craft-host 0.1.0 (git+https://github.com/StDenis1980/craft-libs?rev=598639968fd97138608a6683b27f79dc6975b0a5)",
+ "dirs",
+ "log",
+ "serde",
+ "serde_json",
+ "toml",
+ "toml_edit",
+ "web-sys",
+ "web-time",
 ]
 
 [[package]]
@@ -1093,6 +1175,22 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tiff",
+]
+
+[[package]]
+name = "craft-tracked"
+version = "0.1.0"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740#61bf8294fbd6477bc89e52679dc8cf671f745740"
+
+[[package]]
+name = "craft-ui-macros"
+version = "0.1.0"
+source = "git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740#61bf8294fbd6477bc89e52679dc8cf671f745740"
+dependencies = [
+ "proc-macro-crate",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -1229,6 +1327,27 @@ checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
  "crypto-common",
+]
+
+[[package]]
+name = "dirs"
+version = "7.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d57d423b3c82e89b9a24ca3091fee61f456a26edbd28d26c65906f4bc1dcd8f"
+dependencies = [
+ "dirs-sys",
+]
+
+[[package]]
+name = "dirs-sys"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e01a3366d27ee9890022452ee61b2b63a67e6f13f58900b651ff5665f0bb1fab"
+dependencies = [
+ "libc",
+ "option-ext",
+ "redox_users",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -1547,7 +1666,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3478,6 +3597,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
+name = "option-ext"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
+
+[[package]]
 name = "orbclient"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3513,7 +3638,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3953,7 +4078,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4093,6 +4218,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
 dependencies = [
  "bitflags 2.13.2",
+]
+
+[[package]]
+name = "redox_users"
+version = "0.5.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
+dependencies = [
+ "libredox",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4282,7 +4417,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.101.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4339,7 +4474,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5118,7 +5253,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5189,14 +5324,17 @@ name = "tintapartitura"
 version = "0.1.0"
 dependencies = [
  "craft-engrave",
- "craft-i18n",
+ "craft-i18n 0.1.0 (git+https://github.com/StDenis1980/craft-libs?rev=61bf8294fbd6477bc89e52679dc8cf671f745740)",
  "craft-i18n-build",
+ "craft-keymap",
  "craft-notation",
  "craft-print",
+ "craft-settings",
  "eframe",
  "log",
  "resvg 0.48.1",
  "rfd",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -5358,8 +5496,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b9e2f174230a9e221833335599d494f42b5888d57ba05bad4ea1eea52708a79"
 dependencies = [
  "indexmap",
+ "serde_core",
+ "serde_spanned",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 
@@ -6152,7 +6293,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

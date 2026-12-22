@@ -6,6 +6,7 @@ use std::sync::Arc;
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use resvg::{tiny_skia, usvg};
 
+pub mod settings;
 pub mod text;
 
 const MUSIC_FONT: &[u8] = include_bytes!("../../../assets/fonts/Bravura.otf");
