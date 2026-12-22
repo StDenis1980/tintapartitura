@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use craft_keymap::{CommandRef, Keymap};
+use craft_notation::{NoteRef, PitchChange};
 use craft_settings::SettingsStore;
 use eframe::egui;
 
@@ -18,6 +19,15 @@ const ZOOM_STEP: f32 = 1.25;
 struct Viewer {
     fonts: Result<Fonts, String>,
     document: Option<Document>,
+    /// Where the open score was read from, and where Save writes.
+    path: Option<PathBuf>,
+    selected: Option<NoteRef>,
+    /// Bring the selected note into view on the next frame.
+    reveal: bool,
+    /// What to do once the question about unsaved changes is answered.
+    asking: Option<Leave>,
+    /// The user chose to close without saving.
+    closing: bool,
     /// A drawn page and the pixel scale it was drawn at.
     pages: Vec<Option<(f32, egui::TextureHandle)>>,
     zoom: f32,
@@ -29,6 +39,11 @@ struct Viewer {
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
     sent: Option<mpsc::Receiver<Result<(), String>>>,
+}
+
+enum Leave {
+    Close,
+    Open(PathBuf),
 }
 
 struct PrintDialog {
@@ -56,6 +71,11 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
             let mut viewer = Viewer {
                 fonts: Fonts::load().map_err(|e| e.to_string()),
                 document: None,
+                path: None,
+                selected: None,
+                reveal: false,
+                asking: None,
+                closing: false,
                 pages: Vec::new(),
                 zoom: prefs.general.zoom.clamp(*ZOOM.start(), *ZOOM.end()),
                 message: problems.join(" "),
@@ -122,6 +142,22 @@ impl Viewer {
     fn run(&mut self, ctx: &egui::Context, command: &str) {
         match command {
             "file.open" => self.choose_and_open(),
+            "file.save" => {
+                self.save(false);
+            }
+            "file.save_as" => {
+                self.save(true);
+            }
+            "edit.undo" => self.history(false),
+            "edit.redo" => self.history(true),
+            "note.previous" => self.step_selection(false),
+            "note.next" => self.step_selection(true),
+            "note.step_up" => self.change(PitchChange::Step(1)),
+            "note.step_down" => self.change(PitchChange::Step(-1)),
+            "note.octave_up" => self.change(PitchChange::Octave(1)),
+            "note.octave_down" => self.change(PitchChange::Octave(-1)),
+            "note.sharpen" => self.change(PitchChange::Semitone(1)),
+            "note.flatten" => self.change(PitchChange::Semitone(-1)),
             "file.save_pdf" => self.export(),
             "file.print" => self.show_print(),
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
@@ -149,6 +185,10 @@ impl Viewer {
                     continue;
                 };
                 let found = COMMANDS.iter().find(|(id, ..)| {
+                    // Arrows scroll the pages until a note is chosen.
+                    if id.starts_with("note.") && self.selected.is_none() {
+                        return false;
+                    }
                     self.keymap
                         .bindings(&CommandRef::new(*id))
                         .iter()
@@ -175,7 +215,16 @@ impl Viewer {
         }
     }
 
+    /// Opens `path`, after asking about changes that would be lost.
     fn open(&mut self, path: PathBuf) {
+        if self.document.as_ref().is_some_and(Document::is_modified) {
+            self.asking = Some(Leave::Open(path));
+        } else {
+            self.load(path);
+        }
+    }
+
+    fn load(&mut self, path: PathBuf) {
         match Document::open(&path) {
             Ok(document) => {
                 self.message = if document.skipped.is_empty() {
@@ -183,10 +232,119 @@ impl Viewer {
                 } else {
                     fill(self.lang, "Not shown from this file: {list}", "list", &document.skipped.join(", "))
                 };
-                self.pages = std::iter::repeat_with(|| None).take(document.page_count()).collect();
                 self.document = Some(document);
+                self.path = Some(path);
+                self.selected = None;
+                self.redraw();
             }
             Err(error) => self.message = fill(self.lang, "Could not open the file: {error}", "error", &error.to_string()),
+        }
+    }
+
+    fn redraw(&mut self) {
+        let count = self.document.as_ref().map_or(0, Document::page_count);
+        self.pages = std::iter::repeat_with(|| None).take(count).collect();
+    }
+
+    fn change(&mut self, change: PitchChange) {
+        let (Some(document), Some(note)) = (&mut self.document, self.selected) else {
+            return;
+        };
+        match document.change_pitch(note, change) {
+            Ok(()) => {
+                self.message.clear();
+                self.reveal = true;
+                self.redraw();
+            }
+            Err(error) => self.message = fill(self.lang, "Could not change the note: {error}", "error", &error.to_string()),
+        }
+    }
+
+    fn history(&mut self, forward: bool) {
+        let Some(document) = &mut self.document else { return };
+        match if forward { document.redo() } else { document.undo() } {
+            Ok(true) => self.redraw(),
+            Ok(false) => {}
+            Err(error) => self.message = error.to_string(),
+        }
+    }
+
+    fn step_selection(&mut self, forward: bool) {
+        let Some(document) = &self.document else { return };
+        if let Some(note) = document.neighbour(self.selected, forward) {
+            self.selected = Some(note);
+            self.reveal = true;
+        }
+    }
+
+    /// Writes the score; `false` if it was not saved.
+    fn save(&mut self, ask: bool) -> bool {
+        let Some(document) = &mut self.document else { return false };
+        let path = if ask {
+            let name = self
+                .path
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned());
+            let extension = self
+                .path
+                .as_ref()
+                .and_then(|p| p.extension())
+                .map(|e| e.to_string_lossy().into_owned());
+            rfd::FileDialog::new()
+                .add_filter("MusicXML", &[extension.unwrap_or_else(|| "musicxml".into())])
+                .set_file_name(name.unwrap_or_default())
+                .save_file()
+        } else {
+            self.path.clone()
+        };
+        let Some(path) = path else { return false };
+        match document.save(&path) {
+            Ok(()) => {
+                self.message = fill(self.lang, "Saved {path}", "path", &path.display().to_string());
+                self.path = Some(path);
+                true
+            }
+            Err(error) => {
+                self.message = error.to_string();
+                false
+            }
+        }
+    }
+
+    fn unsaved_dialog(&mut self, ctx: &egui::Context) {
+        if ctx.input(|input| input.viewport().close_requested())
+            && !self.closing
+            && self.document.as_ref().is_some_and(Document::is_modified)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.asking = Some(Leave::Close);
+        }
+        if self.asking.is_none() {
+            return;
+        }
+        let lang = self.lang;
+        let (mut save, mut discard, mut cancel) = (false, false, false);
+        let response = egui::Modal::new(egui::Id::unique("unsaved")).show(ctx, |ui| {
+            ui.set_min_width(320.0);
+            ui.heading(tr(lang, "Save the changes to this score?"));
+            ui.horizontal(|ui| {
+                save = ui.button(tr(lang, "Save")).clicked();
+                discard = ui.button(tr(lang, "Don't Save")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+        });
+        if cancel || response.should_close() {
+            self.asking = None;
+        } else if (save && self.save(false)) || discard {
+            match self.asking.take() {
+                Some(Leave::Open(path)) => self.load(path),
+                Some(Leave::Close) => {
+                    self.closing = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                None => {}
+            }
         }
     }
 
@@ -313,8 +471,11 @@ impl Viewer {
             };
         }
         // Keys belong to a dialog while it is open.
-        if self.printing.is_some() || self.shortcuts.is_some() {
+        if self.printing.is_some() || self.shortcuts.is_some() || self.asking.is_some() {
             return;
+        }
+        if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+            self.selected = None;
         }
         if let Some(command) = self.pressed(ui) {
             self.run(ui.ctx(), command);
@@ -330,10 +491,33 @@ impl Viewer {
 
     fn toolbar(&mut self, ui: &mut egui::Ui) {
         let lang = self.lang;
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button(tr(lang, "Open…")).clicked() {
                 self.choose_and_open();
             }
+            let modified = self.document.as_ref().is_some_and(Document::is_modified);
+            if ui.add_enabled(modified, egui::Button::new(tr(lang, "Save"))).clicked() {
+                self.save(false);
+            }
+            if ui
+                .add_enabled(
+                    self.document.as_ref().is_some_and(Document::can_undo),
+                    egui::Button::new(tr(lang, "Undo")),
+                )
+                .clicked()
+            {
+                self.history(false);
+            }
+            if ui
+                .add_enabled(
+                    self.document.as_ref().is_some_and(Document::can_redo),
+                    egui::Button::new(tr(lang, "Redo")),
+                )
+                .clicked()
+            {
+                self.history(true);
+            }
+            ui.separator();
             if ui
                 .add_enabled(self.document.is_some(), egui::Button::new(tr(lang, "Save as PDF…")))
                 .clicked()
@@ -379,6 +563,7 @@ impl Viewer {
             }
             ui.menu_button(tr(lang, "Settings"), |ui| {
                 for (command, label) in [
+                    ("file.save_as", "Save As…"),
                     ("app.shortcuts", "Keyboard Shortcuts…"),
                     ("app.export_settings", "Export Settings…"),
                     ("app.import_settings", "Import Settings…"),
@@ -400,10 +585,23 @@ impl Viewer {
         let (width, height) = document.page_size();
         let size = egui::vec2(width, height) * self.zoom;
         let scale = self.zoom * ui.pixels_per_point();
+        let chosen = self.selected.and_then(|note| document.place_of(note));
+        let reveal = std::mem::take(&mut self.reveal);
+        let mut clicked = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 for (index, drawn) in self.pages.iter_mut().enumerate() {
-                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+                    if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked()) {
+                        let at = (at - rect.min) / self.zoom;
+                        clicked = Some(document.note_at(index, at.x, at.y));
+                    }
+                    let mark = chosen.filter(|c| c.0 == index).map(|(_, x, y)| {
+                        egui::Rect::from_center_size(rect.min + egui::vec2(x, y) * self.zoom, egui::vec2(12.0, 10.0) * self.zoom)
+                    });
+                    if let Some(mark) = mark.filter(|_| reveal) {
+                        ui.scroll_to_rect(mark.expand(80.0), None);
+                    }
                     // Only pages in sight are drawn and kept.
                     if !ui.is_rect_visible(rect) {
                         *drawn = None;
@@ -425,10 +623,31 @@ impl Viewer {
                             .alt_text(fill(self.lang, "Page {n}", "n", &(index + 1).to_string()))
                             .paint_at(ui, rect);
                     }
+                    if let Some(mark) = mark {
+                        // The pages are white in every theme, so the mark keeps one colour.
+                        let colour = egui::Color32::from_rgb(0x8A, 0x3F, 0x9E);
+                        ui.painter()
+                            .rect_stroke(mark, 3.0, egui::Stroke::new(2.0, colour), egui::StrokeKind::Outside);
+                    }
                     ui.add_space(16.0);
                 }
             });
         });
+        if let Some(note) = clicked {
+            self.selected = note;
+        }
+    }
+
+    /// Says which note is chosen, on screen and to a screen reader.
+    fn selection_line(&self) -> Option<String> {
+        let name = self.document.as_ref()?.name_of(self.selected?)?;
+        let line = fill(self.lang, "Note {pitch}", "pitch", &name.pitch);
+        let line = format!("{line}, {}", fill(self.lang, "measure {n}", "n", &name.measure));
+        Some(if name.part.is_empty() {
+            line
+        } else {
+            format!("{line}, {}", name.part)
+        })
     }
 }
 
@@ -438,8 +657,19 @@ impl eframe::App for Viewer {
         egui::Panel::top("toolbar").show(ui, |ui| self.toolbar(ui));
         self.print_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
-        if !self.message.is_empty() {
-            egui::Panel::bottom("message").show(ui, |ui| ui.label(&self.message));
+        self.unsaved_dialog(ui.ctx());
+        let selection = self.selection_line();
+        if selection.is_some() || !self.message.is_empty() {
+            egui::Panel::bottom("message").show(ui, |ui| {
+                if let Some(selection) = &selection {
+                    let response = ui.label(selection);
+                    ui.ctx()
+                        .accesskit_node_builder(response.id, |node| node.set_live(egui::accesskit::Live::Polite));
+                }
+                if !self.message.is_empty() {
+                    ui.label(&self.message);
+                }
+            });
         }
         egui::CentralPanel::default().show(ui, |ui| self.sheets(ui));
         if (self.store.get().general.zoom - self.zoom).abs() > f32::EPSILON {

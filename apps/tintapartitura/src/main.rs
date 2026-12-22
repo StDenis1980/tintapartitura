@@ -1,5 +1,7 @@
 //! `tintapartitura [SCORE]` opens the window; `tintapartitura SCORE --pdf OUT.pdf` writes a PDF
 //! without one; `tintapartitura SCORE --print [PRINTER]` prints it.
+//! `tintapartitura SCORE --change PART:MEASURE:NOTE:step|half|octave:N … --save OUT` changes notes;
+//! the three places count from 1, rests left out, and `N` is how far up (negative: down).
 //! `--export-settings FILE` and `--import-settings FILE` move the settings to another computer.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -9,6 +11,7 @@ mod window;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use craft_notation::{NoteRef, PitchChange};
 use tintapartitura::{Document, Error, Fonts, settings};
 
 fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
@@ -22,6 +25,48 @@ fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
 
 fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> {
     Document::open(score)?.print(&Fonts::load()?, printer, 1)
+}
+
+fn parse_change(text: &str) -> Option<(NoteRef, PitchChange)> {
+    let mut fields = text.split(':');
+    let mut place = || fields.next()?.parse::<usize>().ok()?.checked_sub(1);
+    let note = NoteRef {
+        part: place()?,
+        measure: place()?,
+        note: place()?,
+    };
+    let kind = fields.next()?;
+    let by: i8 = fields.next()?.parse().ok()?;
+    let change = match kind {
+        "step" => PitchChange::Step(by),
+        "half" => PitchChange::Semitone(by),
+        "octave" => PitchChange::Octave(by),
+        _ => return None,
+    };
+    fields.next().is_none().then_some((note, change))
+}
+
+/// `--change …` pairs followed by `--save OUT`.
+fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
+    let usage = "usage: tintapartitura SCORE --change PART:MEASURE:NOTE:step|half|octave:N … --save OUT";
+    let mut document = Document::open(score).map_err(|e| e.to_string())?;
+    let mut pairs = args.chunks_exact(2);
+    let mut out = None;
+    for pair in &mut pairs {
+        let [flag, value] = pair else { return Err(usage.into()) };
+        match flag.to_str() {
+            Some("--change") => {
+                let (note, change) = value.to_str().and_then(parse_change).ok_or(usage)?;
+                document
+                    .change_pitch(note, change)
+                    .map_err(|e| format!("{}: {e}", value.display()))?;
+            }
+            Some("--save") => out = Some(value),
+            _ => return Err(usage.into()),
+        }
+    }
+    let out = out.filter(|_| pairs.remainder().is_empty()).ok_or(usage)?;
+    document.save(out).map_err(|e| e.to_string())
 }
 
 fn export_settings(out: &std::path::Path) -> Result<(), String> {
@@ -39,6 +84,13 @@ fn main() -> ExitCode {
         }
         [flag, out] if flag.as_os_str() == "--export-settings" => export_settings(out),
         [flag, file] if flag.as_os_str() == "--import-settings" => settings::import(&mut settings::open().0, file),
+        [score, rest @ ..]
+            if rest
+                .first()
+                .is_some_and(|f| f.as_os_str() == "--change" || f.as_os_str() == "--save") =>
+        {
+            edit(score, rest)
+        }
         [] => window::run(None),
         [score] => window::run(Some(score.clone())),
         _ => Err("usage: tintapartitura [SCORE [--pdf OUT.pdf | --print [PRINTER]]]".into()),
