@@ -13,7 +13,13 @@ workspace = true
 [dependencies]
 craft-notation.workspace = true
 craft-engrave.workspace = true
+craft-i18n.workspace = true
+craft-print.workspace = true
+log.workspace = true
 eframe.workspace = true
 resvg.workspace = true
 rfd.workspace = true
 thiserror.workspace = true
+
+[build-dependencies]
+craft-i18n-build.workspace = true

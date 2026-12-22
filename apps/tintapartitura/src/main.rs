@@ -1,5 +1,5 @@
 //! `tintapartitura [SCORE]` opens the window; `tintapartitura SCORE --pdf OUT.pdf` writes a PDF
-//! without one.
+//! without one; `tintapartitura SCORE --print [PRINTER]` prints it.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod window;
@@ -18,13 +18,21 @@ fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
     Ok(())
 }
 
+fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> {
+    Document::open(score)?.print(&Fonts::load()?, printer, 1)
+}
+
 fn main() -> ExitCode {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let result = match args.as_slice() {
         [score, flag, out] if flag.as_os_str() == "--pdf" => export(score, out).map_err(|e| e.to_string()),
+        [score, flag] if flag.as_os_str() == "--print" => print(score, None).map_err(|e| e.to_string()),
+        [score, flag, printer] if flag.as_os_str() == "--print" => {
+            print(score, Some(printer.to_string_lossy().into_owned())).map_err(|e| e.to_string())
+        }
         [] => window::run(None),
         [score] => window::run(Some(score.clone())),
-        _ => Err("usage: tintapartitura [SCORE [--pdf OUT.pdf]]".into()),
+        _ => Err("usage: tintapartitura [SCORE [--pdf OUT.pdf | --print [PRINTER]]]".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

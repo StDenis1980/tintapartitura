@@ -6,6 +6,8 @@ use std::sync::Arc;
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use resvg::{tiny_skia, usvg};
 
+pub mod text;
+
 const MUSIC_FONT: &[u8] = include_bytes!("../../../assets/fonts/Bravura.otf");
 const MUSIC_FAMILY: &str = "Bravura";
 /// Larger files are refused before they are read.
@@ -31,6 +33,8 @@ pub enum Error {
     Pdf(#[from] craft_engrave::PdfError),
     #[error("the page could not be drawn")]
     Draw,
+    #[error(transparent)]
+    Print(#[from] craft_print::Error),
 }
 
 /// The fonts pages are drawn with: the music font that ships with the program and a serif face
@@ -158,6 +162,19 @@ impl Document {
             height,
             rgba: pixmap.take(),
         })
+    }
+
+    /// Sends the pages to a printer of the system; `None` is the default one.
+    pub fn print(&self, fonts: &Fonts, printer: Option<String>, copies: u32) -> Result<(), Error> {
+        let job = craft_print::Job {
+            printer,
+            copies,
+            collate: true,
+            title: self.title.clone(),
+            ..Default::default()
+        };
+        craft_print::submit(&self.pdf(fonts)?, &job)?;
+        Ok(())
     }
 
     pub fn pdf(&self, fonts: &Fonts) -> Result<Vec<u8>, Error> {

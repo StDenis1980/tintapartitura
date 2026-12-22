@@ -12,5 +12,8 @@ cargo run --release                          # then Open…, or drop a .musicxml
 cargo run --release -- song.musicxml --pdf song.pdf
 ```
 
-Ctrl+O opens, Ctrl+E saves a PDF, Ctrl with +, − and 0 zooms (⌘ on macOS). Printing is not in yet:
-save a PDF and print that.
+Ctrl+O opens, Ctrl+E saves a PDF, Ctrl+P prints, Ctrl with +, − and 0 zooms (⌘ on macOS).
+`--print [PRINTER]` prints without a window.
+
+Ukrainian and Spanish come from a checkout of craft-i18n beside this repository, at the commit in
+`craft-i18n.rev`; without it the program builds in English.
