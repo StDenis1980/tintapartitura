@@ -11,7 +11,7 @@ fn a_score_is_drawn_and_written_to_pdf() {
     let small = document.draw(0, 1.0, &fonts).unwrap();
     let large = document.draw(0, 2.0, &fonts).unwrap();
     assert!(large.width > small.width);
-    assert!(small.rgba.chunks_exact(4).any(|p| p[0] < 128), "the page is blank");
+    assert!(small.rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 128), "the page is blank");
     assert!(document.pdf(&fonts).unwrap().starts_with(b"%PDF"));
 }
 
@@ -157,4 +157,19 @@ fn one_line_holds_the_same_notes_as_the_pages() {
         .unwrap();
     assert!(document.is_strip(), "an edit keeps the view");
     assert_eq!(document.parts().len(), 2);
+}
+
+#[test]
+fn the_keys_move_from_staff_to_staff() {
+    let two = SCORE
+        .replace(
+            "</part-list>",
+            r#"<score-part id="P2"><part-name>Oboe</part-name></score-part></part-list>"#,
+        )
+        .replace("</score-partwise>", "");
+    let second = SCORE[SCORE.find("<part id").unwrap()..].replace("P1", "P2");
+    let document = Document::from_bytes(format!("{two}{second}").into(), "test".into()).unwrap();
+    let top = document.neighbour(None, true).unwrap();
+    let below = document.line_neighbour(top, false).unwrap();
+    assert_eq!((below.part, document.line_neighbour(below, true)), (1, Some(top)));
 }

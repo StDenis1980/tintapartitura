@@ -172,10 +172,9 @@ fn new_score(out: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
 fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
     let usage = "usage: tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT";
     let mut document = Document::open(score).map_err(|e| e.to_string())?;
-    let mut pairs = args.chunks_exact(2);
+    let (pairs, rest) = args.as_chunks::<2>();
     let mut out = None;
-    for pair in &mut pairs {
-        let [flag, value] = pair else { return Err(usage.into()) };
+    for [flag, value] in pairs {
         match flag.to_str() {
             Some("--change") => {
                 let (note, change) = value.to_str().and_then(parse_change).ok_or(usage)?;
@@ -211,13 +210,34 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
             _ => return Err(usage.into()),
         }
     }
-    let out = out.filter(|_| pairs.remainder().is_empty()).ok_or(usage)?;
+    let out = out.filter(|_| rest.is_empty()).ok_or(usage)?;
     document.save(out).map_err(|e| e.to_string())
 }
 
 fn export_settings(out: &std::path::Path) -> Result<(), String> {
     let text = settings::open().0.export_bundle(&[]).map_err(|e| e.to_string())?;
     std::fs::write(out, text).map_err(|e| e.to_string())
+}
+
+const USAGE: &str = "usage:
+  tintapartitura [SCORE]
+  tintapartitura SCORE --pdf OUT.pdf
+  tintapartitura SCORE --print [PRINTER]
+  tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT ... --save OUT
+  tintapartitura SCORE --add-measures N | --remove-measures N ... --save OUT
+  tintapartitura --new OUT [--instrument ID]... [--title T] [--composer C] [--key SHARPS] [--time 3/4] [--measures N]
+  tintapartitura --export-settings FILE | --import-settings FILE
+  tintapartitura --help | --version
+
+PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, rest, triplet, delete,
+dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4.";
+
+/// A closed output, as with `--help | head -1`, is not an error.
+fn say(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{text}");
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -240,8 +260,12 @@ fn main() -> ExitCode {
             edit(score, rest)
         }
         [] => window::run(None),
+        [flag] if flag.as_os_str() == "--help" || flag.as_os_str() == "-h" => say(USAGE),
+        [flag] if flag.as_os_str() == "--version" || flag.as_os_str() == "-V" => say(concat!("tintapartitura ", env!("CARGO_PKG_VERSION"))),
+        // A mistyped option must not open a window that waits for someone.
+        [flag, ..] if flag.to_str().is_some_and(|f| f.starts_with('-')) => Err(USAGE.into()),
         [score] => window::run(Some(score.clone())),
-        _ => Err("usage: tintapartitura [SCORE [--pdf OUT.pdf | --print [PRINTER]]]".into()),
+        _ => Err(USAGE.into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

@@ -193,9 +193,17 @@ impl Document {
     }
 
     pub fn from_bytes(bytes: Vec<u8>, title: String) -> Result<Self, Error> {
+        if bytes.len() as u64 > MAX_FILE {
+            return Err(Error::TooLarge);
+        }
         let editor = Editor::open(bytes)?;
         let (options, pages) = lay_out(&editor)?;
-        let skipped = editor.import().skipped.iter().map(|s| format!("{s:?}")).collect();
+        let skipped = editor
+            .import()
+            .skipped
+            .iter()
+            .map(|s| format!("{} ×{}", s.element, s.count))
+            .collect();
         Ok(Self {
             title,
             skipped,
@@ -457,6 +465,28 @@ impl Document {
         } else {
             notes.into_iter().filter(|n| order(n) < order(&from)).max_by_key(order)
         }
+    }
+
+    /// The note nearest to `from` on the staff above it (or below it), in the same measure.
+    pub fn line_neighbour(&self, from: NoteRef, up: bool) -> Option<NoteRef> {
+        let heads = || self.pages.iter().flat_map(|p| &p.heads);
+        let line = |n: NoteRef| self.line_of(n).map(|l| (n.part, l.0));
+        let here = line(from)?;
+        let x = heads().find(|h| h.note == from)?.x;
+        let others = heads()
+            .filter(|h| h.note.measure == from.measure)
+            .filter_map(|h| Some((line(h.note)?, h)));
+        let others: Vec<_> = others.filter(|(l, _)| if up { *l < here } else { *l > here }).collect();
+        let next = if up {
+            others.iter().map(|o| o.0).max()
+        } else {
+            others.iter().map(|o| o.0).min()
+        }?;
+        let near = others
+            .iter()
+            .filter(|o| o.0 == next)
+            .min_by(|a, b| (a.1.x - x).abs().total_cmp(&(b.1.x - x).abs()));
+        near.map(|o| o.1.note)
     }
 
     /// The note that writing goes on to after `from`: the next one of the same voice.

@@ -217,6 +217,8 @@ impl Viewer {
             "edit.redo" => self.history(true),
             "note.previous" => self.step_selection(false),
             "note.next" => self.step_selection(true),
+            "note.line_above" => self.step_line(true),
+            "note.line_below" => self.step_line(false),
             "note.step_up" => self.change(PitchChange::Step(1)),
             "note.step_down" => self.change(PitchChange::Step(-1)),
             "note.octave_up" => self.change(PitchChange::Octave(1)),
@@ -355,11 +357,7 @@ impl Viewer {
     fn load(&mut self, path: PathBuf) {
         match Document::open(&path) {
             Ok(document) => {
-                self.message = if document.skipped.is_empty() {
-                    String::new()
-                } else {
-                    fill(self.lang, "Not shown from this file: {list}", "list", &document.skipped.join(", "))
-                };
+                self.message.clear();
                 self.document = Some(document);
                 self.path = Some(path);
                 self.select(None);
@@ -625,6 +623,14 @@ impl Viewer {
     fn step_selection(&mut self, forward: bool) {
         let Some(document) = &self.document else { return };
         if let Some(note) = document.neighbour(self.selected, forward) {
+            self.reveal = true;
+            self.select(Some(note));
+        }
+    }
+
+    fn step_line(&mut self, up: bool) {
+        let Some(document) = &self.document else { return };
+        if let Some(note) = self.selected.and_then(|from| document.line_neighbour(from, up)) {
             self.reveal = true;
             self.select(Some(note));
         }
@@ -948,6 +954,10 @@ impl Viewer {
             } else {
                 egui::Layout::top_down(egui::Align::Center)
             };
+            // Centred in a narrower space, a page would hang out on the left where no scrolling reaches.
+            if !strip {
+                ui.set_min_width(size.x.max(ui.available_width()));
+            }
             ui.with_layout(layout, |ui| {
                 // The pieces of one line touch.
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -1099,7 +1109,22 @@ impl eframe::App for Viewer {
                     self.view_switch(ui);
                 }
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add(egui::Label::new(&self.message).truncate());
+                    let skipped = self.document.as_ref().map(|d| d.skipped.join(", ")).filter(|s| !s.is_empty());
+                    // What the file holds and the page does not show stays said, under any other message.
+                    let text = match skipped {
+                        Some(list) if self.message.is_empty() => fill(self.lang, "Not shown from this file: {list}", "list", &list),
+                        Some(_) => format!("⚠ {}", self.message),
+                        None => self.message.clone(),
+                    };
+                    let shown = ui.add(egui::Label::new(text).truncate());
+                    if let Some(document) = self.document.as_ref().filter(|d| !d.skipped.is_empty()) {
+                        shown.on_hover_text(fill(
+                            self.lang,
+                            "Not shown from this file: {list}",
+                            "list",
+                            &document.skipped.join(", "),
+                        ));
+                    }
                 });
             });
         });
