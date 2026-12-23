@@ -1,7 +1,7 @@
 //! What the program does without a window: open a score, draw a page, write a PDF.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
@@ -161,6 +161,8 @@ pub struct Document {
     pages: Vec<Page>,
     /// The score on one line, while it is shown so; printing still uses the pages.
     strip: Option<(Options, Page)>,
+    /// The line's drawing, read once for all its pieces and dropped when it is laid out again.
+    line: OnceLock<usvg::Tree>,
     editor: Editor,
     /// The file that was opened, until a copy of it has been put aside.
     unbacked: Option<PathBuf>,
@@ -211,6 +213,7 @@ impl Document {
             options,
             pages,
             strip: None,
+            line: OnceLock::new(),
             editor,
             unbacked: None,
             unsaved: false,
@@ -248,6 +251,7 @@ impl Document {
     /// Shows the score on one line, or on its pages.
     pub fn set_strip(&mut self, strip: bool) -> Result<(), Error> {
         self.strip = if strip { Some(self.laid_in_a_line()?) } else { None };
+        self.line = OnceLock::new();
         Ok(())
     }
 
@@ -424,6 +428,7 @@ impl Document {
         (self.options, self.pages) = lay_out(&self.editor)?;
         if self.strip.is_some() {
             self.strip = Some(self.laid_in_a_line()?);
+            self.line = OnceLock::new();
         }
         Ok(())
     }
@@ -690,19 +695,31 @@ impl Document {
             Some(_) => return Err(Error::Draw),
             None => (&self.options, self.pages.get(index).ok_or(Error::Draw)?),
         };
-        let svg = craft_engrave::to_svg(
-            page,
-            options,
-            &SvgOptions {
-                font: None,
-                font_family: MUSIC_FAMILY,
-            },
-        );
-        let parse = usvg::Options {
-            fontdb: fonts.database.clone(),
-            ..usvg::Options::default()
+        let read = || {
+            let svg = craft_engrave::to_svg(
+                page,
+                options,
+                &SvgOptions {
+                    font: None,
+                    font_family: MUSIC_FAMILY,
+                },
+            );
+            let parse = usvg::Options {
+                fontdb: fonts.database.clone(),
+                ..usvg::Options::default()
+            };
+            usvg::Tree::from_str(&svg, &parse).map_err(|_| Error::Draw)
         };
-        let tree = usvg::Tree::from_str(&svg, &parse).map_err(|_| Error::Draw)?;
+        let page_tree;
+        let tree = if self.strip.is_none() {
+            page_tree = read()?;
+            &page_tree
+        } else if let Some(line) = self.line.get() {
+            line
+        } else {
+            let line = read()?;
+            self.line.get_or_init(|| line)
+        };
         // A page is the whole picture; a piece of the line is a window into it.
         let (wide, high) = self.page_size();
         let size = tree.size();
@@ -717,7 +734,7 @@ impl Document {
         let (width, height) = ((wide * scale).ceil() as u32, (high * scale).ceil() as u32);
         let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(Error::Draw)?;
         resvg::render(
-            &tree,
+            tree,
             tiny_skia::Transform::from_scale(scale * fit, scale * fit).post_translate(-left * scale, 0.0),
             &mut pixmap.as_mut(),
         );

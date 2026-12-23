@@ -206,3 +206,32 @@ fn a_song_takes_its_words_and_chord_symbols() {
     document.set_lyric(first, "").unwrap();
     assert_eq!(document.lyric_of(first), "");
 }
+
+#[test]
+fn the_one_line_view_is_drawn_again_after_an_edit() {
+    let xml = craft_notation::new_score(&craft_notation::NewScore {
+        title: "Line",
+        composer: "",
+        parts: craft_notation::INSTRUMENTS
+            .first()
+            .map(|i| (i, "Voice".to_owned()))
+            .into_iter()
+            .collect(),
+        fifths: 0,
+        beats: 4,
+        beat_type: 4,
+        measures: 1,
+    })
+    .unwrap();
+    let fonts = Fonts::load().unwrap();
+    let mut document = Document::new_score(xml).unwrap();
+    document.set_strip(true).unwrap();
+    let before = document.draw(0, 1.0, &fonts).unwrap().rgba;
+    let first = craft_notation::NoteRef {
+        part: 0,
+        measure: 0,
+        note: 0,
+    };
+    document.write(first, craft_notation::Step::C, None).unwrap();
+    assert_ne!(document.draw(0, 1.0, &fonts).unwrap().rgba, before);
+}
