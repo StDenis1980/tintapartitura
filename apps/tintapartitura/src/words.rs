@@ -30,6 +30,10 @@ enum Then {
     Close,
 }
 
+fn field_id() -> egui::Id {
+    egui::Id::unique("words field")
+}
+
 impl Viewer {
     /// Opens the field on the selected note, holding what stands there.
     pub fn type_words(&mut self, ctx: &egui::Context, kind: Kind) {
@@ -107,7 +111,7 @@ impl Viewer {
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(egui::RichText::new(tr(self.lang, label)).strong());
             let field = ui
-                .add(egui::TextEdit::singleline(&mut words.text).desired_width(160.0))
+                .add(egui::TextEdit::singleline(&mut words.text).id(field_id()).desired_width(160.0))
                 .labelled_by(label.id);
             if std::mem::take(&mut words.fresh) || then == Then::Stay {
                 field.request_focus();
@@ -125,6 +129,19 @@ impl Viewer {
             }
             Some(note)
         });
+        // With no note to go on to, the field stays: what is typed next is not lost or taken as notes.
+        if then == Then::Next && next.is_none() {
+            // The field stays, with the cursor after a hyphen that was just put at its end.
+            if let Some(words) = &mut self.words {
+                words.fresh = true;
+                if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), field_id()) {
+                    let end = egui::text::CCursor::new(words.text.chars().count());
+                    state.cursor.set_char_range(Some(egui::text::CCursorRange::one(end)));
+                    state.store(ui.ctx(), field_id());
+                }
+            }
+            return;
+        }
         let kind = self.words.take().map(|w| w.kind);
         if then == Then::Next
             && let (Some(next), Some(kind)) = (next, kind)
