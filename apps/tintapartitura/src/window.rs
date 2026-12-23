@@ -49,6 +49,8 @@ pub struct Viewer {
     asking: Option<Leave>,
     /// The user chose to close without saving.
     closing: bool,
+    #[cfg(target_os = "macos")]
+    apple: crate::apple_events::AppleEvents,
     /// A drawn page and the pixel scale it was drawn at.
     pages: Vec<Option<(f32, egui::TextureHandle)>>,
     zoom: f32,
@@ -112,10 +114,13 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
             .with_drag_and_drop(true),
         ..Default::default()
     };
+    // Before the event loop starts, so the Apple event that launched the app is caught.
+    #[cfg(target_os = "macos")]
+    let apple = crate::apple_events::AppleEvents::install();
     eframe::run_native(
         "Tinta Partitura",
         options,
-        Box::new(|creation| {
+        Box::new(move |creation| {
             let (store, problems) = settings::open();
             let prefs = store.get();
             let lang = prefs.general.lang();
@@ -133,6 +138,11 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 words: None,
                 asking: None,
                 closing: false,
+                #[cfg(target_os = "macos")]
+                apple: {
+                    apple.connect(&creation.egui_ctx);
+                    apple
+                },
                 pages: Vec::new(),
                 zoom: prefs.general.zoom.clamp(*ZOOM.start(), *ZOOM.end()),
                 message: problems.join(" "),
@@ -906,7 +916,26 @@ impl Viewer {
         }
     }
 
+    /// Files Finder hands over, and the Quit of the Dock menu.
+    #[cfg(target_os = "macos")]
+    fn apple_events(&mut self, ctx: &egui::Context) {
+        use fmv_macos_events::Event;
+        for event in self.apple.drain() {
+            match event {
+                Event::Open(paths) => {
+                    if let Some(path) = paths.into_iter().next() {
+                        self.open(path);
+                    }
+                }
+                // Goes through the usual close request, so unsaved changes are asked about.
+                Event::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            }
+        }
+    }
+
     fn commands(&mut self, ui: &egui::Ui) {
+        #[cfg(target_os = "macos")]
+        self.apple_events(ui.ctx());
         if let Some(result) = self.sent.as_ref().and_then(|sent| sent.try_recv().ok()) {
             self.sent = None;
             self.message = match result {
