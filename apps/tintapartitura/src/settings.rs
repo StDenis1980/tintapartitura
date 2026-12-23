@@ -66,7 +66,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 21] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 36] = [
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
     ("file.save_as", "Save As…", Some("Cmd+Shift+S")),
@@ -82,6 +82,21 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 21] = [
     ("note.octave_down", "Octave down", Some("Cmd+Down")),
     ("note.sharpen", "Half step up", Some("Alt+Up")),
     ("note.flatten", "Half step down", Some("Alt+Down")),
+    ("note.write_c", "Write C", Some("C")),
+    ("note.write_d", "Write D", Some("D")),
+    ("note.write_e", "Write E", Some("E")),
+    ("note.write_f", "Write F", Some("F")),
+    ("note.write_g", "Write G", Some("G")),
+    ("note.write_a", "Write A", Some("A")),
+    ("note.write_b", "Write B", Some("B")),
+    ("note.length_1", "Whole note", Some("1")),
+    ("note.length_2", "Half note", Some("2")),
+    ("note.length_4", "Quarter note", Some("4")),
+    ("note.length_8", "Eighth note", Some("8")),
+    ("note.length_16", "16th note", Some("6")),
+    ("note.length_32", "32nd note", Some("3")),
+    ("note.dot", "Dot", Some(".")),
+    ("note.delete", "Delete note", Some("Delete")),
     ("view.zoom_in", "Zoom in", Some("Cmd+=")),
     ("view.zoom_out", "Zoom out", Some("Cmd+-")),
     ("view.actual_size", "Actual Size", Some("Cmd+0")),

@@ -35,15 +35,19 @@ comes with the window's control channel.
 |---|---|
 | `open_score` | Opens a MusicXML file (`.musicxml`, `.xml`, `.mxl`); refuses while unsaved changes would be lost unless `discard` |
 | `score_info` | Title, composer, parts with measure counts, pages, unsaved changes, what was not shown |
-| `list_notes` | The pitched notes of a part by measure (500 at a time), with the place `change_pitch` takes |
+| `list_notes` | The notes and rests of a part by measure (500 at a time), with the place the editing tools take |
+| `write_note` | Writes a note of a letter over a note or a rest, with an optional length |
 | `change_pitch` | Moves a note, and the notes tied to it, by letters, half steps or octaves |
+| `set_length`, `delete_note` | A new written length (the rest is filled with rests); take a note away |
 | `undo`, `redo` | Take back or redo a change |
 | `render_page` | A PNG of a page as it is now |
 | `export_pdf` | The whole score as a PDF, to a new file |
 | `save_score` | MusicXML, to a new file or over the opened one with `overwrite` |
 
-Parts, measures, notes and pages count from 1, rests are not counted. Tools for writing new notes,
-chords, slurs and bars come with the editing commands the window gets.
+Parts, measures, notes and pages count from 1. `note` counts the notes and rests of a measure in file
+order, each note of a chord separately; `list_notes` gives the numbers. Every edit is the command the
+window runs, with the same refusals, and one undo step. New scores, chords, ties, rests, triplets and
+measures come with the window's next editing commands.
 
 The score's text (title, lyrics, part names) is the file's own content; the server's instructions
 tell the assistant to treat it as data.

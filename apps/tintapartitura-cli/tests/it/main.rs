@@ -174,3 +174,35 @@ fn files_outside_the_folders_are_refused_and_a_page_can_be_seen() {
     assert!(std::fs::read(work.join("song.pdf")).unwrap().starts_with(b"%PDF"));
     assert!(s.call("export_pdf", json!({"path": "song.pdf"})).1, "a PDF is never replaced");
 }
+
+#[test]
+fn notes_are_written_lengthened_and_deleted_by_place_and_undone() {
+    let dir = folder("write");
+    std::fs::write(dir.join("song.musicxml"), SCORE).unwrap();
+    let mut s = Session::start(&[&dir, &dir]);
+    assert!(!s.call("open_score", json!({"path": "song.musicxml"})).1);
+    let list = |s: &mut Session| s.call("list_notes", json!({"part": 1})).0["notes"].clone();
+    let before = list(&mut s);
+
+    let (_, failed) = s.call(
+        "set_length",
+        json!({"part": 1, "measure": 1, "note": 1, "length": {"value": "half"}}),
+    );
+    assert!(!failed);
+    let lengthened = list(&mut s);
+    assert_ne!(lengthened, before, "the whole note became a half and a rest");
+    assert!(lengthened.as_array().unwrap().iter().any(|n| n["kind"] == "rest"));
+
+    let rest = lengthened.as_array().unwrap().iter().position(|n| n["kind"] == "rest").unwrap() + 1;
+    let (written, failed) = s.call("write_note", json!({"part": 1, "measure": 1, "note": rest, "step": "G"}));
+    assert!(!failed, "{written}");
+    assert_eq!(written["kind"], "note");
+    let (_, failed) = s.call("delete_note", json!({"part": 1, "measure": 1, "note": rest}));
+    assert!(!failed);
+    assert!(list(&mut s).as_array().unwrap().iter().filter(|n| n["kind"] == "rest").count() >= 1);
+
+    for _ in 0..3 {
+        assert_eq!(s.call("undo", json!({})).0["done"], true);
+    }
+    assert_eq!(list(&mut s), before);
+}

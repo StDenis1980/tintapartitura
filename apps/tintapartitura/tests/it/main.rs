@@ -60,3 +60,21 @@ fn the_opened_file_is_kept_as_a_backup_however_often_it_is_saved_over() {
     std::fs::remove_file(&backup).unwrap();
     assert_eq!(kept, SCORE);
 }
+
+#[test]
+fn notes_are_written_lengthened_and_deleted() {
+    use craft_notation::{NoteValue, Step};
+    let mut document = Document::from_bytes(SCORE.into(), "test".into()).unwrap();
+    let first = document.neighbour(None, true).unwrap();
+    document.set_length(first, NoteValue::Quarter, 0).unwrap();
+    let rest = document.neighbour(Some(first), true).unwrap();
+    assert!(
+        document.name_of(rest).unwrap().rest && document.place_of(rest).is_some(),
+        "rests can be selected"
+    );
+    document.write(rest, Step::E, Some((NoteValue::Eighth, 0))).unwrap();
+    let written = document.name_of(rest).unwrap();
+    assert_eq!((written.pitch.as_str(), written.length), ("E5", Some((NoteValue::Eighth, 0))));
+    document.delete(rest).unwrap();
+    assert!(document.name_of(rest).unwrap().rest);
+}
