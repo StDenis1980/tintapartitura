@@ -1,0 +1,17 @@
+Tinta Partitura
+Copyright (c) 2026 the Tinta Partitura contributors.
+Licensed under the MIT License or the Apache License, Version 2.0, at your option
+(LICENSE-MIT, LICENSE-APACHE).
+
+Tinta Partitura is part of the Tinta Office suite. "Tinta Office" and "Tinta Partitura" are the
+names of this project; a redistributed build of the code should use its own name.
+
+Third-party material
+
+The per-file list of assets (author, source, licence) is in ATTRIBUTION.md. Bravura, the music
+font compiled into the program, is © Steinberg Media Technologies GmbH under the SIL Open Font
+License 1.1 (Bravura-OFL.txt, installed beside the program). The other assets are original Tinta
+Office work.
+
+Rust crates linked into the binary keep their own licences (all MIT, Apache-2.0 or compatible
+permissive licences; `cargo tree` lists them). Notably egui / eframe are MIT OR Apache-2.0.

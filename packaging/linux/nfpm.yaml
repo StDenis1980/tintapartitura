@@ -1,0 +1,63 @@
+# .deb and .rpm packages (nfpm: https://nfpm.goreleaser.com). Run by package.sh, which stages
+# the file tree, substitutes its path for ${STAGE} (nfpm doesn't expand env vars in `src`) and
+# exports VERSION, RELEASE and NFPM_ARCH.
+name: tinta-partitura
+arch: ${NFPM_ARCH}
+platform: linux
+version: ${VERSION}
+version_schema: semver
+release: ${RELEASE}
+section: sound
+priority: optional
+maintainer: Tinta Office <hola@tintaoffice.com>
+vendor: Tinta Office
+homepage: https://tintaoffice.com
+license: MIT OR Apache-2.0
+description: |-
+  Tinta Partitura: music notation. Open a MusicXML score, read it, write notes,
+  and print it or save it as PDF. Part of Tinta Office.
+
+# The binary links only glibc and libgcc_s directly. Windowing (X11/Wayland, xkbcommon) and
+# OpenGL are loaded at runtime.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libgcc-s1
+      - libxkbcommon0
+      - libegl1 | libgl1
+    recommends:
+      - libwayland-client0
+      - libx11-6
+      - libx11-xcb1
+      - libxkbcommon-x11-0
+      - libxcursor1
+      - libxi6
+      - libxrandr2
+      - xdg-utils
+  rpm:
+    depends:
+      - libc.so.6()(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - (libEGL.so.1()(64bit) or libGL.so.1()(64bit))
+    recommends:
+      - libwayland-client
+      - libX11
+      - libXcursor
+      - libxkbcommon-x11
+      - libXi
+      - libXrandr
+      - xdg-utils
+
+contents:
+  - src: ${STAGE}/usr/bin/tintapartitura
+    dst: /usr/bin/tintapartitura
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/usr/share/
+    dst: /usr/share/
+    type: tree
+
+scripts:
+  postinstall: packaging/linux/postinst.sh
+  postremove: packaging/linux/postinst.sh

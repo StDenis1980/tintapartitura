@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tinta Partitura MSI (WiX Toolset v5: `dotnet tool install -g wix`). Built by package.ps1:
+
+    wix build tinta-partitura.wxs installer-ui.wxs -arch x64 -d Version=1.2.3 -d BinDir=... -d IconPath=... -o out.msi
+
+  Per-machine install into Program Files\Tinta Office\Tinta Partitura, a Start Menu shortcut, a
+  desktop shortcut (on by default, optional, and an update keeps it only if it is still there), an
+  App Paths entry, and Tinta Partitura offered under "Open with" for .musicxml and .mxl files
+  (never made the default; the app opens the file given on its command line).
+
+  Settings live outside the install folder (the user's data folder), so uninstalling or upgrading
+  keeps them.
+
+  The UpgradeCode never changes: every later Tinta Partitura MSI upgrades this one in place.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="Tinta Partitura"
+      Manufacturer="Tinta Office"
+      Version="$(var.Version)"
+      UpgradeCode="43C14EC7-ABE2-4052-B444-9939FDFDEBAF"
+      Scope="perMachine"
+      Compressed="yes"
+      Language="1033">
+    <SummaryInformation Description="Tinta Partitura, open-source music notation" Manufacturer="Tinta Office" />
+    <!-- HKLM registrations must never point into a per-user installation. -->
+    <Launch Condition="ALLUSERS = 1 OR (Installed AND REMOVE = &quot;ALL&quot;)"
+        Message="Tinta Partitura must be installed for all users. Run setup with administrator privileges and ALLUSERS=1; per-user installation is not supported." />
+    <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
+         (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+        DowngradeErrorMessage="A newer version of Tinta Partitura is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <!-- Windows Installer requires an Icon id ending in .ico or .exe. -->
+    <Icon Id="TintaPartituraIcon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="TintaPartituraIcon.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://tintaoffice.com" />
+    <Property Id="ARPURLUPDATEINFO" Value="https://github.com/StDenis1980/tintapartitura/releases" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/StDenis1980/tintapartitura/issues" />
+    <!-- Desktop shortcut: on by default for a first install, a checkbox in the welcome dialog, and
+         INSTALLDESKTOPSHORTCUT=0 on the msiexec command line for unattended installs. An update
+         keeps it only if it is still on the desktop. A value given on the command line wins. -->
+    <Property Id="INSTALLDESKTOPSHORTCUT" Secure="yes" />
+    <Property Id="EXISTINGDESKTOPSHORTCUT">
+      <DirectorySearch Id="DesktopSearch" Path="[DesktopFolder]" Depth="0">
+        <FileSearch Name="Tinta Partitura.lnk" />
+      </DirectorySearch>
+    </Property>
+    <SetProperty Id="INSTALLDESKTOPSHORTCUT" Value="1" After="AppSearch" Sequence="first"
+        Condition="NOT INSTALLDESKTOPSHORTCUT AND (NOT WIX_UPGRADE_DETECTED OR EXISTINGDESKTOPSHORTCUT)" />
+    <UIRef Id="TintaPartituraInstallerUI" />
+
+    <StandardDirectory Id="ProgramFiles6432Folder">
+      <Directory Id="ManufacturerFolder" Name="Tinta Office">
+        <Directory Id="INSTALLFOLDER" Name="Tinta Partitura">
+          <Directory Id="FileIconsFolder" Name="icons" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <Feature Id="Main" Title="Tinta Partitura" Level="1">
+      <ComponentGroupRef Id="TintaPartituraFiles" />
+      <ComponentGroupRef Id="TintaPartituraFileIcons" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="TintaPartituraFiles" Directory="INSTALLFOLDER">
+      <Component Id="TintaPartituraApp" Guid="28CF42EB-4AEF-4A5D-8881-F4FEC8E34BB3">
+        <File Id="TintaPartituraExe" Source="$(var.BinDir)\tintapartitura.exe" KeyPath="yes" />
+
+        <!-- "Open with" for score files: a ProgID per type with its own icon (icons\<ext>.ico, from
+             assets/file-icons), OpenWithProgids and the Default Programs registration. The
+             extensions' own defaults are left alone. TintaPartitura.File stays for a "default app"
+             choice saved earlier. The SystemFileAssociations\.<ext>\DefaultIcon values are a
+             fallback Explorer reads only when the extension has no default program: they never
+             change which program opens a file or an existing icon. -->
+        <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\tintapartitura.exe" Value="[#TintaPartituraExe]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.File" Value="Tinta Partitura file" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.File\DefaultIcon" Value="[#FileIcon_musicxml]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.File\shell\open\command" Value="&quot;[#TintaPartituraExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.MusicXml" Value="MusicXML Score" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.MusicXml\DefaultIcon" Value="[#FileIcon_musicxml]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.MusicXml\shell\open\command" Value="&quot;[#TintaPartituraExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\SystemFileAssociations\.musicxml\DefaultIcon" Value="[#FileIcon_musicxml]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.Mxl" Value="Compressed MusicXML Score" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.Mxl\DefaultIcon" Value="[#FileIcon_mxl]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\TintaPartitura.Mxl\shell\open\command" Value="&quot;[#TintaPartituraExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\SystemFileAssociations\.mxl\DefaultIcon" Value="[#FileIcon_mxl]" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.musicxml\OpenWithProgids" Name="TintaPartitura.MusicXml" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\.mxl\OpenWithProgids" Name="TintaPartitura.Mxl" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\tintapartitura.exe" Name="FriendlyAppName" Value="Tinta Partitura" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\tintapartitura.exe\shell\open\command" Value="&quot;[#TintaPartituraExe]&quot; &quot;%1&quot;" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\tintapartitura.exe\SupportedTypes" Name=".musicxml" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Classes\Applications\tintapartitura.exe\SupportedTypes" Name=".mxl" Value="" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Tinta Office\Tinta Partitura\Capabilities" Name="ApplicationName" Value="Tinta Partitura" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Tinta Office\Tinta Partitura\Capabilities" Name="ApplicationDescription" Value="Open-source music notation" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Tinta Office\Tinta Partitura\Capabilities\FileAssociations" Name=".musicxml" Value="TintaPartitura.MusicXml" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\Tinta Office\Tinta Partitura\Capabilities\FileAssociations" Name=".mxl" Value="TintaPartitura.Mxl" Type="string" />
+        <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Tinta Partitura" Value="Software\Tinta Office\Tinta Partitura\Capabilities" Type="string" />
+      </Component>
+
+      <!-- Plain (not advertised) shortcuts, each with an HKLM key path so uninstall removes it. -->
+      <Component Id="TintaPartituraStartMenuShortcut" Directory="ProgramMenuFolder" Guid="B137DB27-69EE-4C51-ADBC-3B925F9FAC20">
+        <Shortcut Id="StartMenuShortcut" Name="Tinta Partitura" Description="Music notation"
+            Target="[#TintaPartituraExe]" WorkingDirectory="INSTALLFOLDER" Icon="TintaPartituraIcon.ico" IconIndex="0" />
+        <RegistryValue Root="HKLM" Key="Software\Tinta Office\Tinta Partitura\Shortcuts" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <Component Id="TintaPartituraDesktopShortcut" Directory="DesktopFolder" Guid="3197D83F-974E-4021-97D2-7E6639E3B1C0"
+          Condition="INSTALLDESKTOPSHORTCUT = 1">
+        <Shortcut Id="DesktopShortcut" Name="Tinta Partitura" Description="Music notation"
+            Target="[#TintaPartituraExe]" WorkingDirectory="INSTALLFOLDER" Icon="TintaPartituraIcon.ico" IconIndex="0" />
+        <RegistryValue Root="HKLM" Key="Software\Tinta Office\Tinta Partitura\Shortcuts" Name="Desktop" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+
+      <!-- The project licences, and the Bravura font's, travel with the binary. -->
+      <Component Id="TintaPartituraMitLicense">
+        <File Id="TintaPartituraMitLicenseFile" Source="$(var.BinDir)\LICENSE-MIT" KeyPath="yes" />
+      </Component>
+      <Component Id="TintaPartituraApacheLicense">
+        <File Id="TintaPartituraApacheLicenseFile" Source="$(var.BinDir)\LICENSE-APACHE" KeyPath="yes" />
+      </Component>
+      <Component Id="TintaPartituraNotice">
+        <File Id="TintaPartituraNoticeFile" Source="$(var.BinDir)\NOTICE" KeyPath="yes" />
+      </Component>
+      <Component Id="TintaPartituraBravuraLicense">
+        <File Id="TintaPartituraBravuraLicenseFile" Source="$(var.BinDir)\Bravura-OFL.txt" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!-- Document icons, one .ico per type, staged by package.ps1 from assets\file-icons. -->
+    <ComponentGroup Id="TintaPartituraFileIcons" Directory="FileIconsFolder">
+      <Component Id="FileIconComponent_musicxml">
+        <File Id="FileIcon_musicxml" Source="$(var.BinDir)\icons\musicxml.ico" KeyPath="yes" />
+      </Component>
+      <Component Id="FileIconComponent_mxl">
+        <File Id="FileIcon_mxl" Source="$(var.BinDir)\icons\mxl.ico" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>
