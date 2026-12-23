@@ -36,7 +36,7 @@ pt_BR	Write, read and print music scores	Escreva, leia e imprima partituras
 uk	music;notation;score;sheet music;musicxml;mxl;partitura;	музика;нотація;ноти;партитура;нотний редактор;musicxml;mxl;partitura;
 es	music;notation;score;sheet music;musicxml;mxl;partitura;	música;notación;partitura;partituras;musicxml;mxl;
 pl	music;notation;score;sheet music;musicxml;mxl;partitura;	muzyka;notacja;nuty;partytura;musicxml;mxl;partitura;
-de	music;notation;score;sheet music;musicxml;mxl;partitura;	musik;notation;noten;notensatz;partitur;musicxml;mxl;partitura;
+de	music;notation;score;sheet music;musicxml;mxl;partitura;	musik;notation;noten;partitur;musicxml;mxl;partitura;
 fr	music;notation;score;sheet music;musicxml;mxl;partitura;	musique;notation;partition;solfège;musicxml;mxl;partitura;
 it	music;notation;score;sheet music;musicxml;mxl;partitura;	musica;notazione;spartito;spartiti;musicxml;mxl;partitura;
 ro	music;notation;score;sheet music;musicxml;mxl;partitura;	muzică;notație;partitură;partituri;musicxml;mxl;partitura;

@@ -106,25 +106,28 @@ if ! "${FB[@]}" --user --install-deps-from=flathub --force-clean --disable-rofil
 fi
 say "built in $(( ($(date +%s) - start) / 60 )) min"
 
+# Each check is its own step so the log says which one failed (no set -e).
 if "${FB[@]}" --run "$WORK/build" "$WORK/test-manifest.yml" sh -c "
-    set -e
+    bad=0
+    check() { name=\$1; shift; if \"\$@\" >/tmp/check.out 2>&1; then echo \"ok: \$name\"; else echo \"FAILED: \$name\"; cat /tmp/check.out; bad=1; fi; }
     cat >/tmp/score.musicxml <<'XML'
 <?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <score-partwise version=\"4.0\"><part-list><score-part id=\"P1\"><part-name>Piano</part-name></score-part></part-list>
 <part id=\"P1\"><measure number=\"1\"><attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
 <note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>
 XML
-    /app/bin/tintapartitura /tmp/score.musicxml --pdf /tmp/score.pdf
-    head -c 4 /tmp/score.pdf | grep -q '%PDF'
-    echo 'score -> PDF ok'
-    grep -x 'StartupWMClass=$APP_ID' /app/share/applications/$APP_ID.desktop
-    ls /app/share/metainfo/$APP_ID.metainfo.xml /app/share/icons/hicolor/*/apps/$APP_ID.* /app/share/doc/tinta-partitura
-    if command -v appstreamcli >/dev/null; then appstreamcli validate --no-net /app/share/metainfo/$APP_ID.metainfo.xml; fi
-    if command -v desktop-file-validate >/dev/null; then desktop-file-validate /app/share/applications/$APP_ID.desktop && echo desktop entry OK; fi
+    check 'score to PDF' sh -c '/app/bin/tintapartitura /tmp/score.musicxml --pdf /tmp/score.pdf && head -c 4 /tmp/score.pdf | grep -q %PDF'
+    check 'StartupWMClass' grep -x 'StartupWMClass=$APP_ID' /app/share/applications/$APP_ID.desktop
+    check 'metainfo file' ls /app/share/metainfo/$APP_ID.metainfo.xml
+    check 'icons' sh -c 'ls /app/share/icons/hicolor/*/apps/$APP_ID.*'
+    check 'licences' ls /app/share/doc/tinta-partitura
+    if command -v appstreamcli >/dev/null; then check 'appstreamcli' appstreamcli validate --no-net /app/share/metainfo/$APP_ID.metainfo.xml; fi
+    if command -v desktop-file-validate >/dev/null; then check 'desktop-file-validate' desktop-file-validate /app/share/applications/$APP_ID.desktop; fi
+    exit \$bad
   " >"$LOGS/smoke.log" 2>&1; then
-  say "OK smoke checks passed ($(head -1 "$LOGS/smoke.log"))"; fail=0
+  say "OK smoke checks passed"; grep "^ok:" "$LOGS/smoke.log" | tee -a "$SUMMARY"; fail=0
 else
-  say "FAIL smoke checks (see $LOGS/smoke.log)"; tail -15 "$LOGS/smoke.log" | tee -a "$SUMMARY"; fail=1
+  say "FAIL smoke checks (see $LOGS/smoke.log)"; grep -A6 "^FAILED:\|^ok:" "$LOGS/smoke.log" | head -60 | tee -a "$SUMMARY"; fail=1
 fi
 
 if flatpak build-bundle "$WORK/repo" "$OUT/partitura-test.flatpak" "$APP_ID" master >"$LOGS/bundle.log" 2>&1; then
