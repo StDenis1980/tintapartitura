@@ -3,18 +3,27 @@
 //! `tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT` changes notes. The three
 //! places count from 1, a rest counted as a note. `WHAT` is `step:N`, `half:N` or `octave:N` (how
 //! far up, negative down), `write:A`…`write:G`, `length:1|2|4|8|16|32` with `.` for a dot, or
-//! `delete`.
+//! `chord:A`…`chord:G`, `tie`, `slur`, `unslur`, `rest`, `triplet`, `delete`,
+//! `lyric:SYLLABLE`, `chordsym:NAME`, `dynamic:pp`…`dynamic:ff` or `dynamic:none`, `key:SHARPS` or `meter:3/4` from that measure on. `--add-measures N` and `--remove-measures N` change the length at the end.
+//! `tintapartitura --new OUT [--instrument ID]… [--title T] [--composer C] [--key SHARPS]
+//! [--time 3/4] [--measures N]` writes an empty score; flats are a negative key.
 //! `--export-settings FILE` and `--import-settings FILE` move the settings to another computer.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bar;
+mod new_score;
+mod panels;
 mod shortcuts;
+mod theme;
 mod window;
+mod words;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use craft_notation::{NoteRef, NoteValue, PitchChange, Step};
-use tintapartitura::{Document, Error, Fonts, settings};
+use craft_i18n::Lang;
+use craft_notation::{INSTRUMENTS, NewScore, NoteRef, NoteValue, PitchChange, Step};
+use tintapartitura::{Document, Error, Fonts, settings, staff_names};
 
 fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
     let document = Document::open(score)?;
@@ -30,10 +39,34 @@ fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> 
 }
 
 enum Change {
+    Slur,
+    Unslur,
+    Key(i8),
+    Meter(u8, u8),
+    Dynamic(Option<String>),
     Pitch(PitchChange),
     Write(Step),
     Length(NoteValue, u8),
     Delete,
+    Chord(Step),
+    Lyric(String),
+    ChordSymbol(String),
+    Tie,
+    Rest,
+    Triplet,
+}
+
+fn letter(text: &str) -> Option<Step> {
+    Some(match text {
+        "C" => Step::C,
+        "D" => Step::D,
+        "E" => Step::E,
+        "F" => Step::F,
+        "G" => Step::G,
+        "A" => Step::A,
+        "B" => Step::B,
+        _ => return None,
+    })
 }
 
 fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
@@ -47,6 +80,16 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
     let kind = fields.next()?;
     let change = if kind == "delete" {
         Change::Delete
+    } else if kind == "tie" {
+        Change::Tie
+    } else if kind == "rest" {
+        Change::Rest
+    } else if kind == "triplet" {
+        Change::Triplet
+    } else if kind == "slur" {
+        Change::Slur
+    } else if kind == "unslur" {
+        Change::Unslur
     } else {
         let value = fields.next()?;
         let by = || value.parse::<i8>().ok();
@@ -54,16 +97,17 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "step" => Change::Pitch(PitchChange::Step(by()?)),
             "half" => Change::Pitch(PitchChange::Semitone(by()?)),
             "octave" => Change::Pitch(PitchChange::Octave(by()?)),
-            "write" => Change::Write(match value {
-                "C" => Step::C,
-                "D" => Step::D,
-                "E" => Step::E,
-                "F" => Step::F,
-                "G" => Step::G,
-                "A" => Step::A,
-                "B" => Step::B,
-                _ => return None,
-            }),
+            "write" => Change::Write(letter(value)?),
+            "key" => Change::Key(by()?),
+            "meter" => {
+                let (beats, unit) = value.split_once('/')?;
+                Change::Meter(beats.parse().ok()?, unit.parse().ok()?)
+            }
+            "dynamic" => Change::Dynamic((value != "none").then(|| value.to_owned())),
+            "chord" => Change::Chord(letter(value)?),
+            // An empty value takes the words away.
+            "lyric" => Change::Lyric(value.to_owned()),
+            "chordsym" => Change::ChordSymbol(value.to_owned()),
             "length" => {
                 let plain = value.trim_end_matches('.');
                 let length = match plain {
@@ -83,14 +127,60 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
     fields.next().is_none().then_some((note, change))
 }
 
+/// `--new OUT` with the options that follow it.
+fn new_score(out: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
+    let (mut instruments, mut title, mut composer) = (Vec::new(), String::new(), String::new());
+    let (mut fifths, mut meter, mut measures) = (0, (4, 4), 16);
+    for pair in args.chunks(2) {
+        let bad = || {
+            format!(
+                "cannot use {}",
+                pair.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" ")
+            )
+        };
+        let [flag, value] = pair else { return Err(bad()) };
+        let value = value.to_str().ok_or_else(bad)?;
+        match flag.to_str() {
+            Some("--instrument") => {
+                let found = INSTRUMENTS.iter().find(|i| i.id == value);
+                let known = || INSTRUMENTS.iter().map(|i| i.id).collect::<Vec<_>>().join(", ");
+                instruments.push(found.ok_or_else(|| format!("no instrument {value}; there are: {}", known()))?);
+            }
+            Some("--title") => value.clone_into(&mut title),
+            Some("--composer") => value.clone_into(&mut composer),
+            Some("--key") => fifths = value.parse().map_err(|_| bad())?,
+            Some("--time") => {
+                let (beats, unit) = value.split_once('/').ok_or_else(bad)?;
+                meter = (beats.parse().map_err(|_| bad())?, unit.parse().map_err(|_| bad())?);
+            }
+            Some("--measures") => measures = value.parse().map_err(|_| bad())?,
+            _ => return Err(bad()),
+        }
+    }
+    if instruments.is_empty() {
+        instruments.extend(INSTRUMENTS.first());
+    }
+    let names = staff_names(Lang::EN, &instruments);
+    let xml = craft_notation::new_score(&NewScore {
+        title: &title,
+        composer: &composer,
+        parts: instruments.into_iter().zip(names).collect(),
+        fifths,
+        beats: meter.0,
+        beat_type: meter.1,
+        measures,
+    })
+    .ok_or("a score of this key, meter or size cannot be written")?;
+    Document::new_score(xml).and_then(|mut d| d.save(out)).map_err(|e| e.to_string())
+}
+
 /// `--change …` pairs followed by `--save OUT`.
 fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
     let usage = "usage: tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT";
     let mut document = Document::open(score).map_err(|e| e.to_string())?;
-    let mut pairs = args.chunks_exact(2);
+    let (pairs, rest) = args.as_chunks::<2>();
     let mut out = None;
-    for pair in &mut pairs {
-        let [flag, value] = pair else { return Err(usage.into()) };
+    for [flag, value] in pairs {
         match flag.to_str() {
             Some("--change") => {
                 let (note, change) = value.to_str().and_then(parse_change).ok_or(usage)?;
@@ -99,20 +189,65 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Write(step) => document.write(note, step, None),
                     Change::Length(length, dots) => document.set_length(note, length, dots),
                     Change::Delete => document.delete(note),
+                    Change::Chord(step) => document.add_to_chord(note, step).map(|_| ()),
+                    Change::Tie => document.tie(note).map(|_| ()),
+                    Change::Lyric(text) => document.set_lyric(note, &text),
+                    Change::ChordSymbol(text) => document.set_chord_symbol(note, &text),
+                    Change::Rest => document.write_rest(note, None),
+                    Change::Triplet => document.triplet(note),
+                    Change::Slur => document.slur(note),
+                    Change::Unslur => document.unslur(note),
+                    Change::Key(fifths) => document.set_key(note, fifths),
+                    Change::Meter(beats, unit) => document.set_meter(note.measure, beats, unit),
+                    Change::Dynamic(mark) => document.set_dynamic(note, mark.as_deref()),
                 }
                 .map_err(|e| format!("{}: {e}", value.display()))?;
+            }
+            Some(flag @ ("--add-measures" | "--remove-measures")) => {
+                let count: u32 = value.to_str().and_then(|v| v.parse().ok()).ok_or(usage)?;
+                for _ in 0..count {
+                    let done = if flag == "--add-measures" {
+                        document.append_measure()
+                    } else {
+                        document.remove_last_measure()
+                    };
+                    done.map_err(|e| e.to_string())?;
+                }
             }
             Some("--save") => out = Some(value),
             _ => return Err(usage.into()),
         }
     }
-    let out = out.filter(|_| pairs.remainder().is_empty()).ok_or(usage)?;
+    let out = out.filter(|_| rest.is_empty()).ok_or(usage)?;
     document.save(out).map_err(|e| e.to_string())
 }
 
 fn export_settings(out: &std::path::Path) -> Result<(), String> {
     let text = settings::open().0.export_bundle(&[]).map_err(|e| e.to_string())?;
     std::fs::write(out, text).map_err(|e| e.to_string())
+}
+
+const USAGE: &str = "usage:
+  tintapartitura [SCORE]
+  tintapartitura SCORE --pdf OUT.pdf
+  tintapartitura SCORE --print [PRINTER]
+  tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT ... --save OUT
+  tintapartitura SCORE --add-measures N | --remove-measures N ... --save OUT
+  tintapartitura --new OUT [--instrument ID]... [--title T] [--composer C] [--key SHARPS] [--time 3/4] [--measures N]
+  tintapartitura --export-settings FILE | --import-settings FILE
+  tintapartitura --help | --version
+
+PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, rest, triplet, delete,
+dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
+lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
+An empty lyric: or chordsym: removes it.";
+
+/// A closed output, as with `--help | head -1`, is not an error.
+fn say(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{text}");
+    Ok(())
 }
 
 fn main() -> ExitCode {
@@ -125,16 +260,22 @@ fn main() -> ExitCode {
         }
         [flag, out] if flag.as_os_str() == "--export-settings" => export_settings(out),
         [flag, file] if flag.as_os_str() == "--import-settings" => settings::import(&mut settings::open().0, file),
+        [flag, out, rest @ ..] if flag.as_os_str() == "--new" => new_score(out, rest),
         [score, rest @ ..]
             if rest
                 .first()
-                .is_some_and(|f| f.as_os_str() == "--change" || f.as_os_str() == "--save") =>
+                .and_then(|f| f.to_str())
+                .is_some_and(|f| ["--change", "--add-measures", "--remove-measures", "--save"].contains(&f)) =>
         {
             edit(score, rest)
         }
         [] => window::run(None),
+        [flag] if flag.as_os_str() == "--help" || flag.as_os_str() == "-h" => say(USAGE),
+        [flag] if flag.as_os_str() == "--version" || flag.as_os_str() == "-V" => say(concat!("tintapartitura ", env!("CARGO_PKG_VERSION"))),
+        // A mistyped option must not open a window that waits for someone.
+        [flag, ..] if flag.to_str().is_some_and(|f| f.starts_with('-')) => Err(USAGE.into()),
         [score] => window::run(Some(score.clone())),
-        _ => Err("usage: tintapartitura [SCORE [--pdf OUT.pdf | --print [PRINTER]]]".into()),
+        _ => Err(USAGE.into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

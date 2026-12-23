@@ -23,10 +23,24 @@ The first save over an opened file keeps the old one beside it with `.bak` added
 With a note or rest selected, type A–G to write notes one after another; 1, 2, 4, 8, 6 and 3 set
 a whole, half, quarter, eighth, 16th and 32nd (also for the note just typed), `.` adds a dot,
 Delete makes a rest. A longer note only takes rests, never other notes.
-Without a window: `--change PART:MEASURE:NOTE:WHAT … --save OUT` (see `--change` in `main.rs`).
+Ctrl+N (or "New score…") asks for title, composer, instruments, meter, key and number of measures
+on one page and starts at the first rest. Typing past the last measure adds one; Ctrl+B adds an
+empty measure and Ctrl+Shift+B removes the last one if it has no notes.
 
 AI assistants: `tintapartitura-cli mcp --automation-read-root DIR --automation-write-root DIR`,
 see [docs/mcp.md](docs/mcp.md).
 
-Ukrainian and Spanish come from a checkout of craft-i18n beside this repository, at the commit in
+Shift+A–G adds a note on top of the chord, and T ties the note to the next one (writing it first
+if a rest follows, also across the barline); T again takes the tie away.
+
+0 writes a rest. Ctrl+3 makes a triplet of the selected note (the note and two rests to type into);
+Ctrl+3 again joins it back while those two are rests.
+
+Commands sit on tabs (File, Home, Notes, View, Help); Ctrl+K finds any of them by name.
+
+Without a window: `--new OUT --instrument ID …` writes an empty score, `--add-measures N` and
+`--remove-measures N` change its length, and `--change PART:MEASURE:NOTE:WHAT … --save OUT` (see `--change` in `main.rs`).
+
+The interface languages of Tinta Office (ca, ca-valencia, cs, de, es, eu, fr, gl, it, lt, pl, pt-BR,
+pt-PT, ro, uk) come from a checkout of craft-i18n beside this repository, at the commit in
 `craft-i18n.rev`; without it the program builds in English.
