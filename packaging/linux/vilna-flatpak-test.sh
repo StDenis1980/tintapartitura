@@ -107,7 +107,7 @@ fi
 say "built in $(( ($(date +%s) - start) / 60 )) min"
 
 # Each check is its own step so the log says which one failed (no set -e).
-if "${FB[@]}" --run "$WORK/build" "$WORK/test-manifest.yml" sh -c "
+"${FB[@]}" --run "$WORK/build" "$WORK/test-manifest.yml" sh -c "
     bad=0
     check() { name=\$1; shift; if \"\$@\" >/tmp/check.out 2>&1; then echo \"ok: \$name\"; else echo \"FAILED: \$name\"; cat /tmp/check.out; bad=1; fi; }
     cat >/tmp/score.musicxml <<'XML'
@@ -123,11 +123,16 @@ XML
     check 'licences' ls /app/share/doc/tinta-partitura
     if command -v appstreamcli >/dev/null; then check 'appstreamcli' appstreamcli validate --no-net /app/share/metainfo/$APP_ID.metainfo.xml; fi
     if command -v desktop-file-validate >/dev/null; then check 'desktop-file-validate' desktop-file-validate /app/share/applications/$APP_ID.desktop; fi
+    echo \"SMOKE_DONE bad=\$bad\"
     exit \$bad
-  " >"$LOGS/smoke.log" 2>&1; then
+  " >"$LOGS/smoke.log" 2>&1
+run_rc=$?
+# The verdict is the checks' own marker; flatpak-builder's exit code is only reported.
+if grep -q "^SMOKE_DONE bad=0" "$LOGS/smoke.log"; then
   say "OK smoke checks passed"; grep "^ok:" "$LOGS/smoke.log" | tee -a "$SUMMARY"; fail=0
+  [ "$run_rc" = 0 ] || { say "note: flatpak-builder --run exited $run_rc although every check passed; log lines other than the checks:"; grep -v "^ok:\|^SMOKE_DONE" "$LOGS/smoke.log" | tail -15 | tee -a "$SUMMARY"; }
 else
-  say "FAIL smoke checks (see $LOGS/smoke.log)"; grep -A6 "^FAILED:\|^ok:" "$LOGS/smoke.log" | head -60 | tee -a "$SUMMARY"; fail=1
+  say "FAIL smoke checks (flatpak-builder --run exit $run_rc, see $LOGS/smoke.log)"; tail -20 "$LOGS/smoke.log" | tee -a "$SUMMARY"; grep -A6 "^FAILED:\|^ok:" "$LOGS/smoke.log" | head -60 | tee -a "$SUMMARY"; fail=1
 fi
 
 if flatpak build-bundle "$WORK/repo" "$OUT/partitura-test.flatpak" "$APP_ID" master >"$LOGS/bundle.log" 2>&1; then
