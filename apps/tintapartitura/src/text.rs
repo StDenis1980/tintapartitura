@@ -8,7 +8,24 @@ use craft_i18n::{I18n, Lang};
 include!(concat!(env!("OUT_DIR"), "/craft_i18n.rs"));
 
 /// The languages the interface is offered in.
-const OFFERED: [&str; 3] = ["en", "es", "uk"];
+const OFFERED: [&str; 16] = [
+    "en",
+    "ca",
+    "ca-valencia",
+    "cs",
+    "de",
+    "es",
+    "eu",
+    "fr",
+    "gl",
+    "it",
+    "lt",
+    "pl",
+    "pt-br",
+    "pt-pt",
+    "ro",
+    "uk",
+];
 
 pub static I18N: LazyLock<I18n> = LazyLock::new(|| {
     let (i18n, problems) = I18n::new(CRAFT_I18N, &OFFERED);

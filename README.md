@@ -38,5 +38,6 @@ Commands sit on tabs (File, Home, Notes, View, Help); Ctrl+K finds any of them b
 Without a window: `--new OUT --instrument ID …` writes an empty score, `--add-measures N` and
 `--remove-measures N` change its length, and `--change PART:MEASURE:NOTE:WHAT … --save OUT` (see `--change` in `main.rs`).
 
-Ukrainian and Spanish come from a checkout of craft-i18n beside this repository, at the commit in
+The interface languages of Tinta Office (ca, ca-valencia, cs, de, es, eu, fr, gl, it, lt, pl, pt-BR,
+pt-PT, ro, uk) come from a checkout of craft-i18n beside this repository, at the commit in
 `craft-i18n.rev`; without it the program builds in English.

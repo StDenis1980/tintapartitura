@@ -14,7 +14,7 @@ use crate::shortcuts::ShortcutEditor;
 use crate::theme;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
-use tintapartitura::text::{fill, tr};
+use tintapartitura::text::{I18N, fill, tr};
 use tintapartitura::{Document, Fonts};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
@@ -1048,7 +1048,15 @@ impl Viewer {
             .iter()
             .find(|l| l.1 == length)
             .and_then(|l| COMMANDS.iter().find(|c| c.0 == l.0));
-        let length = length.map_or_else(String::new, |c| tr(lang, c.1).to_lowercase());
+        // German writes these names as nouns, with their capital, in the middle of a sentence too.
+        let capital = I18N.from_code("de") == Some(lang);
+        let length = length.map_or_else(String::new, |c| {
+            if capital {
+                tr(lang, c.1).to_owned()
+            } else {
+                tr(lang, c.1).to_lowercase()
+            }
+        });
         if self.typed {
             let heading = place(fill(lang, "Writing after measure {n}", "n", &name.measure));
             let end = self.document.as_ref().is_some_and(|d| d.next_written(note).is_none());
