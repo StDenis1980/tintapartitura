@@ -142,6 +142,7 @@ impl Viewer {
             "edit.redo" => open.is_some_and(|d| d.can_redo()),
             "file.save" => open.is_some_and(|d| d.is_modified()),
             "file.save_as" | "file.save_pdf" | "measure.add" | "measure.remove" => open.is_some(),
+            "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
             "note.tie" | "note.lyric" | "note.slur" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
             _ if command.starts_with("note.") => note.is_some(),

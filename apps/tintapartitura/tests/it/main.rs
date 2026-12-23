@@ -235,3 +235,32 @@ fn the_one_line_view_is_drawn_again_after_an_edit() {
     document.write(first, craft_notation::Step::C, None).unwrap();
     assert_ne!(document.draw(0, 1.0, &fonts).unwrap().rgba, before);
 }
+
+#[test]
+fn writing_goes_on_into_a_new_measure_at_the_end() {
+    let xml = craft_notation::new_score(&craft_notation::NewScore {
+        title: "End",
+        composer: "",
+        parts: craft_notation::INSTRUMENTS
+            .first()
+            .map(|i| (i, "Voice".to_owned()))
+            .into_iter()
+            .collect(),
+        fifths: 0,
+        beats: 4,
+        beat_type: 4,
+        measures: 1,
+    })
+    .unwrap();
+    let mut document = Document::new_score(xml).unwrap();
+    let first = craft_notation::NoteRef {
+        part: 0,
+        measure: 0,
+        note: 0,
+    };
+    document
+        .write(first, craft_notation::Step::C, Some((craft_notation::NoteValue::Whole, 0)))
+        .unwrap();
+    let next = document.move_on(first).unwrap().unwrap();
+    assert!(next.measure > first.measure);
+}

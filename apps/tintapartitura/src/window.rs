@@ -219,6 +219,12 @@ impl Viewer {
             }
             "edit.undo" => self.history(false),
             "edit.redo" => self.history(true),
+            "note.first" => {
+                if let Some(note) = self.document.as_ref().and_then(|d| d.first_in(0, 0)) {
+                    self.reveal = true;
+                    self.select(Some(note));
+                }
+            }
             "note.previous" => self.step_selection(false),
             "note.next" => self.step_selection(true),
             "note.line_above" => self.step_line(true),
@@ -322,7 +328,7 @@ impl Viewer {
                 };
                 let found = COMMANDS.iter().find(|(id, ..)| {
                     // Arrows scroll the pages until a note is chosen.
-                    if id.starts_with("note.") && self.selected.is_none() {
+                    if id.starts_with("note.") && *id != "note.first" && self.selected.is_none() {
                         return false;
                     }
                     self.keymap
@@ -483,16 +489,15 @@ impl Viewer {
         let (Some(from), Some(document)) = (self.selected, &mut self.document) else {
             return false;
         };
-        // Writing past the last measure adds one.
-        if document.next_written(from).is_none() {
-            let result = document.append_measure();
-            if !self.edited(Some(result)) {
-                return false;
-            }
-        }
-        let Some(next) = self.document.as_ref().and_then(|d| d.next_written(from)) else {
-            return false;
+        let longer = document.next_written(from).is_none();
+        let next = match document.move_on(from) {
+            Ok(next) => next,
+            Err(error) => return self.edited(Some(Err(error))),
         };
+        if longer && !self.edited(Some(Ok(()))) {
+            return false;
+        }
+        let Some(next) = next else { return false };
         self.selected = Some(next);
         self.typed = false;
         true
