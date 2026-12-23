@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
-use craft_notation::{Editor, NoteRef, PitchChange, Step};
+use craft_notation::{Editor, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod settings;
@@ -123,8 +123,11 @@ pub struct NoteName {
     pub part: String,
     /// The measure's printed number.
     pub measure: String,
-    /// Such as "C♯5"; empty for an unpitched note.
+    /// Such as "C♯5"; empty for a rest or an unpitched note.
     pub pitch: String,
+    pub rest: bool,
+    /// The written length; a rest that fills its measure may have none.
+    pub length: Option<(NoteValue, u8)>,
 }
 
 impl Document {
@@ -154,6 +157,22 @@ impl Document {
 
     pub fn change_pitch(&mut self, note: NoteRef, change: PitchChange) -> Result<(), Error> {
         self.editor.change_pitch(note, change)?;
+        self.laid_out_again()
+    }
+
+    pub fn set_length(&mut self, note: NoteRef, value: NoteValue, dots: u8) -> Result<(), Error> {
+        self.editor.set_length(note, value, dots)?;
+        self.laid_out_again()
+    }
+
+    /// Writes a note of this letter over a note or a rest; see [`Editor::write`].
+    pub fn write(&mut self, note: NoteRef, step: Step, length: Option<(NoteValue, u8)>) -> Result<(), Error> {
+        self.editor.write(note, step, length)?;
+        self.laid_out_again()
+    }
+
+    pub fn delete(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.delete(note)?;
         self.laid_out_again()
     }
 
@@ -249,7 +268,13 @@ impl Document {
     pub fn name_of(&self, note: NoteRef) -> Option<NoteName> {
         let part = self.editor.import().score.parts.get(note.part)?;
         let measure = part.measures.get(note.measure)?;
-        let pitch = measure.events.iter().flat_map(|e| &e.notes).nth(note.note)?.pitch;
+        // One entry for each note of a chord, and one for a rest.
+        let (event, found) = measure
+            .events
+            .iter()
+            .flat_map(|e| (0..e.notes.len().max(1)).map(move |n| (e, e.notes.get(n))))
+            .nth(note.note)?;
+        let pitch = found.and_then(|n| n.pitch);
         let pitch = pitch.map_or_else(String::new, |p| {
             let step = match p.step {
                 Step::C => "C",
@@ -273,6 +298,8 @@ impl Document {
             part: part.name.clone(),
             measure: measure.number.clone(),
             pitch,
+            rest: found.is_none(),
+            length: event.value.map(|v| (v, event.dots)),
         })
     }
 
