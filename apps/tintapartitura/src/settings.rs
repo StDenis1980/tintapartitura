@@ -21,13 +21,29 @@ pub struct General {
     /// A language code, or empty for the system's language.
     pub language: String,
     pub zoom: f32,
+    /// The colour theme, and "light", "dark" or empty for the system's choice.
+    pub theme: String,
+    pub mode: String,
+    /// Whether the parts panel and the properties panel are shown.
+    pub parts_panel: bool,
+    pub properties_panel: bool,
+    /// Whether the row of note keys under the score is shown.
+    pub key_strip: bool,
+    /// Whether the score is shown on one line instead of pages.
+    pub strip: bool,
 }
 
 impl Default for General {
     fn default() -> Self {
         Self {
             language: String::new(),
-            zoom: 1.0,
+            zoom: 1.1,
+            theme: "violet".into(),
+            mode: String::new(),
+            parts_panel: true,
+            properties_panel: true,
+            key_strip: true,
+            strip: false,
         }
     }
 }
@@ -66,7 +82,8 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 36] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 76] = [
+    ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
     ("file.save_as", "Save As…", Some("Cmd+Shift+S")),
@@ -76,6 +93,8 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 36] = [
     ("edit.redo", "Redo", Some("Cmd+Shift+Z")),
     ("note.previous", "Previous note", Some("Left")),
     ("note.next", "Next note", Some("Right")),
+    ("note.line_above", "Staff above", Some("PageUp")),
+    ("note.line_below", "Staff below", Some("PageDown")),
     ("note.step_up", "Note up", Some("Up")),
     ("note.step_down", "Note down", Some("Down")),
     ("note.octave_up", "Octave up", Some("Cmd+Up")),
@@ -89,6 +108,26 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 36] = [
     ("note.write_g", "Write G", Some("G")),
     ("note.write_a", "Write A", Some("A")),
     ("note.write_b", "Write B", Some("B")),
+    ("note.chord_c", "Add C to chord", Some("Shift+C")),
+    ("note.chord_d", "Add D to chord", Some("Shift+D")),
+    ("note.chord_e", "Add E to chord", Some("Shift+E")),
+    ("note.chord_f", "Add F to chord", Some("Shift+F")),
+    ("note.chord_g", "Add G to chord", Some("Shift+G")),
+    ("note.chord_a", "Add A to chord", Some("Shift+A")),
+    ("note.chord_b", "Add B to chord", Some("Shift+B")),
+    ("note.tie", "Tie", Some("T")),
+    ("note.lyric", "Lyrics", Some("L")),
+    ("note.chord_symbol", "Chord symbol", Some("H")),
+    ("note.slur", "Slur", Some("S")),
+    ("note.unslur", "Remove slur", Some("Shift+S")),
+    ("note.dynamic_pp", "Dynamic pp", None),
+    ("note.dynamic_p", "Dynamic p", None),
+    ("note.dynamic_mp", "Dynamic mp", None),
+    ("note.dynamic_mf", "Dynamic mf", None),
+    ("note.dynamic_f", "Dynamic f", None),
+    ("note.dynamic_ff", "Dynamic ff", None),
+    ("note.rest", "Write a rest", Some("0")),
+    ("note.triplet", "Triplet", Some("Cmd+3")),
     ("note.length_1", "Whole note", Some("1")),
     ("note.length_2", "Half note", Some("2")),
     ("note.length_4", "Quarter note", Some("4")),
@@ -97,9 +136,26 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 36] = [
     ("note.length_32", "32nd note", Some("3")),
     ("note.dot", "Dot", Some(".")),
     ("note.delete", "Delete note", Some("Delete")),
+    ("measure.add", "Add measure", Some("Cmd+B")),
+    ("measure.remove", "Remove last measure", Some("Cmd+Shift+B")),
     ("view.zoom_in", "Zoom in", Some("Cmd+=")),
     ("view.zoom_out", "Zoom out", Some("Cmd+-")),
     ("view.actual_size", "Actual Size", Some("Cmd+0")),
+    ("view.page", "Show pages", None),
+    ("view.strip", "Show as one line", None),
+    ("view.keys", "Note keys", None),
+    ("view.parts", "Parts panel", None),
+    ("view.properties", "Properties panel", None),
+    ("view.theme.violet", "Theme: Violet", None),
+    ("view.theme.terracotta", "Theme: Terracotta", None),
+    ("view.theme.sea", "Theme: Sea", None),
+    ("view.theme.olive", "Theme: Olive", None),
+    ("view.theme.azulejo", "Theme: Azulejo", None),
+    ("view.theme.graphite", "Theme: Graphite", None),
+    ("view.mode.system", "As the system", None),
+    ("view.mode.light", "Light", None),
+    ("view.mode.dark", "Dark", None),
+    ("app.search", "Find a command…", Some("Cmd+K")),
     ("app.shortcuts", "Keyboard Shortcuts…", Some("Cmd+Alt+K")),
     ("app.export_settings", "Export Settings…", None),
     ("app.import_settings", "Import Settings…", None),

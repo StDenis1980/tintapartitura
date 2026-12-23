@@ -11,7 +11,7 @@ fn a_score_is_drawn_and_written_to_pdf() {
     let small = document.draw(0, 1.0, &fonts).unwrap();
     let large = document.draw(0, 2.0, &fonts).unwrap();
     assert!(large.width > small.width);
-    assert!(small.rgba.chunks_exact(4).any(|p| p[0] < 128), "the page is blank");
+    assert!(small.rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 128), "the page is blank");
     assert!(document.pdf(&fonts).unwrap().starts_with(b"%PDF"));
 }
 
@@ -77,4 +77,161 @@ fn notes_are_written_lengthened_and_deleted() {
     assert_eq!((written.pitch.as_str(), written.length), ("E5", Some((NoteValue::Eighth, 0))));
     document.delete(rest).unwrap();
     assert!(document.name_of(rest).unwrap().rest);
+}
+
+#[test]
+fn a_new_score_is_written_and_typing_stays_on_its_staff() {
+    use craft_notation::{INSTRUMENTS, NewScore, NoteValue, Step};
+    let piano = &INSTRUMENTS[0];
+    let xml = craft_notation::new_score(&NewScore {
+        title: "Waltz",
+        composer: "",
+        parts: vec![(piano, piano.name.into())],
+        fifths: 0,
+        beats: 3,
+        beat_type: 4,
+        measures: 2,
+    })
+    .unwrap();
+    let mut document = Document::new_score(xml).unwrap();
+    assert!(document.is_modified(), "a score no file holds is not saved");
+    let top = document.neighbour(None, true).unwrap();
+    document.write(top, Step::G, Some((NoteValue::Quarter, 0))).unwrap();
+    let mut note = top;
+    for _ in 0..3 {
+        note = document.next_written(note).unwrap();
+    }
+    assert_eq!(note.measure, 1, "two rests, then the next measure of the same staff");
+    assert!(document.next_written(note).is_none());
+    document.append_measure().unwrap();
+    assert_eq!(document.next_written(note).unwrap().measure, 2);
+}
+
+#[test]
+fn writing_over_a_tied_note_goes_on_after_the_tie() {
+    let tied = SCORE.replace(
+        "<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note>",
+        "<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><tie type=\"start\"/><type>quarter</type></note>\
+         <note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><tie type=\"stop\"/><type>quarter</type></note>\
+         <note><rest/><duration>2</duration><type>half</type></note>",
+    );
+    let document = Document::from_bytes(tied.into(), "test".into()).unwrap();
+    let first = document.neighbour(None, true).unwrap();
+    assert!(document.name_of(document.next_written(first).unwrap()).unwrap().rest);
+}
+
+#[test]
+fn writing_goes_on_after_the_whole_chord() {
+    let mut document = Document::from_bytes(SCORE.into(), "test".into()).unwrap();
+    let first = document.neighbour(None, true).unwrap();
+    let added = document.add_to_chord(first, craft_notation::Step::E).unwrap();
+    assert!(document.next_written(first).is_none() && document.next_written(added).is_none());
+    // A tie has a rest or the same note to go to; here there is neither yet.
+    assert!(document.tie(first).is_err());
+    document.append_measure().unwrap();
+    let to = document.tie(first).unwrap();
+    assert_eq!(to.measure, 1);
+}
+
+#[test]
+fn one_line_holds_the_same_notes_as_the_pages() {
+    let text = craft_notation::new_score(&craft_notation::NewScore {
+        title: "T",
+        composer: "",
+        parts: vec![(&craft_notation::INSTRUMENTS[0], "Piano".into())],
+        fifths: 0,
+        beats: 4,
+        beat_type: 4,
+        measures: 80,
+    })
+    .unwrap();
+    let mut document = tintapartitura::Document::from_bytes(text.into_bytes(), "T".into()).unwrap();
+    let last = document.first_in(0, 79).unwrap();
+    document.set_strip(true).unwrap();
+    assert!(document.page_count() > 1, "a long line is drawn in pieces");
+    let (piece, x, y) = document.place_of(last).unwrap();
+    assert!(x <= document.page_size().0);
+    assert_eq!(document.note_at(piece, x, y), Some(last));
+    document
+        .add_instrument(&craft_notation::INSTRUMENTS[2], craft_i18n::Lang::EN)
+        .unwrap();
+    assert!(document.is_strip(), "an edit keeps the view");
+    assert_eq!(document.parts().len(), 2);
+}
+
+#[test]
+fn the_keys_move_from_staff_to_staff() {
+    let two = SCORE
+        .replace(
+            "</part-list>",
+            r#"<score-part id="P2"><part-name>Oboe</part-name></score-part></part-list>"#,
+        )
+        .replace("</score-partwise>", "");
+    let second = SCORE[SCORE.find("<part id").unwrap()..].replace("P1", "P2");
+    let document = Document::from_bytes(format!("{two}{second}").into(), "test".into()).unwrap();
+    let top = document.neighbour(None, true).unwrap();
+    let below = document.line_neighbour(top, false).unwrap();
+    assert_eq!((below.part, document.line_neighbour(below, true)), (1, Some(top)));
+}
+
+#[test]
+fn a_song_takes_its_words_and_chord_symbols() {
+    let xml = craft_notation::new_score(&craft_notation::NewScore {
+        title: "Song",
+        composer: "",
+        parts: craft_notation::INSTRUMENTS
+            .first()
+            .map(|i| (i, "Voice".to_owned()))
+            .into_iter()
+            .collect(),
+        fifths: 0,
+        beats: 4,
+        beat_type: 4,
+        measures: 1,
+    })
+    .unwrap();
+    let mut document = Document::new_score(xml).unwrap();
+    let first = craft_notation::NoteRef {
+        part: 0,
+        measure: 0,
+        note: 0,
+    };
+    document.write(first, craft_notation::Step::C, None).unwrap();
+    document.set_lyric(first, "Ве-").unwrap();
+    document.set_chord_symbol(first, "Am7/G").unwrap();
+    // What the fields hold when they are opened again is what was typed.
+    assert_eq!(document.lyric_of(first), "Ве-");
+    assert_eq!(document.chord_symbol_of(first), "Am7/G");
+    assert!(document.set_chord_symbol(first, "hello").is_err());
+    document.set_lyric(first, "").unwrap();
+    assert_eq!(document.lyric_of(first), "");
+}
+
+#[test]
+fn the_one_line_view_is_drawn_again_after_an_edit() {
+    let xml = craft_notation::new_score(&craft_notation::NewScore {
+        title: "Line",
+        composer: "",
+        parts: craft_notation::INSTRUMENTS
+            .first()
+            .map(|i| (i, "Voice".to_owned()))
+            .into_iter()
+            .collect(),
+        fifths: 0,
+        beats: 4,
+        beat_type: 4,
+        measures: 1,
+    })
+    .unwrap();
+    let fonts = Fonts::load().unwrap();
+    let mut document = Document::new_score(xml).unwrap();
+    document.set_strip(true).unwrap();
+    let before = document.draw(0, 1.0, &fonts).unwrap().rgba;
+    let first = craft_notation::NoteRef {
+        part: 0,
+        measure: 0,
+        note: 0,
+    };
+    document.write(first, craft_notation::Step::C, None).unwrap();
+    assert_ne!(document.draw(0, 1.0, &fonts).unwrap().rgba, before);
 }

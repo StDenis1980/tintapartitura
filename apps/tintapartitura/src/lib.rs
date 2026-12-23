@@ -1,16 +1,17 @@
 //! What the program does without a window: open a score, draw a page, write a PDF.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
-use craft_notation::{Editor, NoteRef, NoteValue, PitchChange, Step};
+use craft_i18n::Lang;
+use craft_notation::{ChangeKind, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod settings;
 pub mod text;
 
-const MUSIC_FONT: &[u8] = include_bytes!("../../../assets/fonts/Bravura.otf");
+pub const MUSIC_FONT: &[u8] = include_bytes!("../../../assets/fonts/Bravura.otf");
 const MUSIC_FAMILY: &str = "Bravura";
 /// Larger files are refused before they are read.
 const MAX_FILE: u64 = 64 << 20;
@@ -99,6 +100,51 @@ fn lay_out(editor: &Editor) -> Result<(Options, Vec<Page>), Error> {
     Ok((options, pages))
 }
 
+/// An error as the person reads it: why an edit was refused is said in `lang`.
+pub fn describe(lang: Lang, error: &Error) -> String {
+    let Error::Edit(edit) = error else { return error.to_string() };
+    let text = match edit {
+        EditError::Encoding => "only UTF-8 files can be edited",
+        EditError::NoNote => "there is no such note",
+        EditError::MeterNotes => "the meter of a measure with notes cannot be changed",
+        EditError::NothingToSlur => "there is no note to slur to",
+        EditError::CannotAddPart => "an instrument cannot be added to this score",
+        EditError::OnlyPart => "a score keeps at least one instrument",
+        EditError::Unpitched => "an unpitched note has no pitch to change",
+        EditError::Tablature => "a tablature note would no longer match its string and fret",
+        EditError::OutOfRange => "the note cannot go further that way",
+        EditError::Rest => "there is a rest here, not a note",
+        EditError::FixedLength => "the length of a grace note or a tuplet note cannot be changed yet",
+        EditError::NoRoom => "there is no room: only rests of the same voice can be taken, within the measure",
+        EditError::Unwritable => "this length cannot be written here",
+        EditError::CannotAdd => "a measure cannot be added to this score",
+        EditError::NotEmpty => "only an empty last measure can be removed",
+        EditError::NothingToTie => "a tie needs the same note or a rest right after this one",
+        EditError::NoTriplet => "a triplet cannot be made of this note",
+        EditError::TripletInUse => "a triplet with notes after its first one stays",
+        EditError::UnknownChord => "that is not a chord symbol this program knows",
+        _ => return error.to_string(),
+    };
+    text::tr(lang, text).to_owned()
+}
+
+/// The name of each staff in `lang`; players of the same instrument are numbered.
+pub fn staff_names(lang: Lang, parts: &[&'static Instrument]) -> Vec<String> {
+    parts
+        .iter()
+        .enumerate()
+        .map(|(i, instrument)| {
+            let name = text::tr(lang, instrument.name);
+            let same = |p: &&&Instrument| p.id == instrument.id;
+            if parts.iter().filter(same).count() > 1 {
+                format!("{name} {}", parts.iter().take(i).filter(same).count() + 1)
+            } else {
+                name.to_owned()
+            }
+        })
+        .collect()
+}
+
 /// A page as RGBA pixels, row by row.
 pub struct Raster {
     pub width: u32,
@@ -113,9 +159,15 @@ pub struct Document {
     pub skipped: Vec<String>,
     options: Options,
     pages: Vec<Page>,
+    /// The score on one line, while it is shown so; printing still uses the pages.
+    strip: Option<(Options, Page)>,
+    /// The line's drawing, read once for all its pieces and dropped when it is laid out again.
+    line: OnceLock<usvg::Tree>,
     editor: Editor,
     /// The file that was opened, until a copy of it has been put aside.
     unbacked: Option<PathBuf>,
+    /// A new score that no file holds yet.
+    unsaved: bool,
 }
 
 /// What a note is, for telling the user which one is selected.
@@ -128,6 +180,8 @@ pub struct NoteName {
     pub rest: bool,
     /// The written length; a rest that fills its measure may have none.
     pub length: Option<(NoteValue, u8)>,
+    /// One of a triplet or another group, whose length is not the plain one.
+    pub tuplet: bool,
 }
 
 impl Document {
@@ -142,17 +196,98 @@ impl Document {
     }
 
     pub fn from_bytes(bytes: Vec<u8>, title: String) -> Result<Self, Error> {
+        if bytes.len() as u64 > MAX_FILE {
+            return Err(Error::TooLarge);
+        }
         let editor = Editor::open(bytes)?;
         let (options, pages) = lay_out(&editor)?;
-        let skipped = editor.import().skipped.iter().map(|s| format!("{s:?}")).collect();
+        let skipped = editor
+            .import()
+            .skipped
+            .iter()
+            .map(|s| format!("{} ×{}", s.element, s.count))
+            .collect();
         Ok(Self {
             title,
             skipped,
             options,
             pages,
+            strip: None,
+            line: OnceLock::new(),
             editor,
             unbacked: None,
+            unsaved: false,
         })
+    }
+
+    /// A score that was just set up, as written by [`craft_notation::new_score`].
+    pub fn new_score(xml: String) -> Result<Self, Error> {
+        let mut document = Self::from_bytes(xml.into_bytes(), String::new())?;
+        document.title = document.editor.import().score.title.clone();
+        document.unsaved = true;
+        Ok(document)
+    }
+
+    /// Adds a part for `instrument` under the others, named in `lang`.
+    pub fn add_instrument(&mut self, instrument: &'static Instrument, lang: Lang) -> Result<(), Error> {
+        let name = text::tr(lang, instrument.name);
+        let taken = self.parts();
+        // A second player of an instrument is numbered.
+        let numbered = (2..).map(|n| format!("{name} {n}"));
+        let free = std::iter::once(name.to_owned())
+            .chain(numbered)
+            .find(|n| !taken.contains(n))
+            .unwrap_or_else(|| name.to_owned());
+        self.editor.add_part(instrument, &free)?;
+        self.laid_out_again()
+    }
+
+    /// Takes a part out with its notes; the only one stays.
+    pub fn remove_instrument(&mut self, part: usize) -> Result<(), Error> {
+        self.editor.remove_part(part)?;
+        self.laid_out_again()
+    }
+
+    /// Shows the score on one line, or on its pages.
+    pub fn set_strip(&mut self, strip: bool) -> Result<(), Error> {
+        self.strip = if strip { Some(self.laid_in_a_line()?) } else { None };
+        self.line = OnceLock::new();
+        Ok(())
+    }
+
+    pub fn is_strip(&self) -> bool {
+        self.strip.is_some()
+    }
+
+    fn laid_in_a_line(&self) -> Result<(Options, Page), Error> {
+        let (page, options) = craft_engrave::engrave_strip(&self.editor.import().score, &self.options)?;
+        Ok((options, page))
+    }
+
+    /// The width of one drawn piece of the line, in staff spaces: the line is drawn in
+    /// pieces so that no picture is larger than a graphics card takes.
+    const PIECE: f32 = 240.0;
+
+    /// The piece of the line or the page that a place on the line or page is in, and the
+    /// place within it.
+    fn piece(&self, page: usize, x: f32) -> (usize, f32) {
+        if self.strip.is_none() {
+            return (page, x);
+        }
+        let piece = (x / Self::PIECE).floor().max(0.0);
+        (piece as usize, x - piece * Self::PIECE)
+    }
+
+    /// Adds an empty measure at the end.
+    pub fn append_measure(&mut self) -> Result<(), Error> {
+        self.editor.append_measure()?;
+        self.laid_out_again()
+    }
+
+    /// Removes the last measure, if it holds no notes.
+    pub fn remove_last_measure(&mut self) -> Result<(), Error> {
+        self.editor.remove_last_measure()?;
+        self.laid_out_again()
     }
 
     pub fn change_pitch(&mut self, note: NoteRef, change: PitchChange) -> Result<(), Error> {
@@ -168,6 +303,106 @@ impl Document {
     /// Writes a note of this letter over a note or a rest; see [`Editor::write`].
     pub fn write(&mut self, note: NoteRef, step: Step, length: Option<(NoteValue, u8)>) -> Result<(), Error> {
         self.editor.write(note, step, length)?;
+        self.laid_out_again()
+    }
+
+    /// Adds a note of this letter on top of a chord; see [`Editor::add_to_chord`].
+    pub fn add_to_chord(&mut self, note: NoteRef, step: Step) -> Result<NoteRef, Error> {
+        let added = self.editor.add_to_chord(note, step)?;
+        self.laid_out_again()?;
+        Ok(added)
+    }
+
+    /// Ties a note to the one after it, or takes the tie away; see [`Editor::tie`].
+    pub fn tie(&mut self, note: NoteRef) -> Result<NoteRef, Error> {
+        let to = self.editor.tie(note)?;
+        self.laid_out_again()?;
+        Ok(to)
+    }
+
+    /// The key from the note's measure on, as the note's part reads it; see [`Editor::set_key`].
+    pub fn set_key(&mut self, at: NoteRef, fifths: i8) -> Result<(), Error> {
+        self.editor.set_key(at.measure, at.part, fifths)?;
+        self.laid_out_again()
+    }
+
+    /// The meter from a measure on; see [`Editor::set_meter`].
+    pub fn set_meter(&mut self, measure: usize, beats: u8, beat_type: u8) -> Result<(), Error> {
+        self.editor.set_meter(measure, beats, beat_type)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_dynamic`].
+    pub fn set_dynamic(&mut self, note: NoteRef, mark: Option<&str>) -> Result<(), Error> {
+        self.editor.set_dynamic(note, mark)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_lyric`].
+    pub fn set_lyric(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
+        self.editor.set_lyric(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_chord_symbol`].
+    pub fn set_chord_symbol(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
+        self.editor.set_chord_symbol(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// The first verse's syllable under the note as it would be typed, or nothing.
+    pub fn lyric_of(&self, note: NoteRef) -> String {
+        let Some((_, event)) = self.event_of(note) else {
+            return String::new();
+        };
+        let Some(lyric) = event.lyrics.iter().find(|l| l.verse == "1") else {
+            return String::new();
+        };
+        let goes_on = matches!(lyric.syllabic.as_str(), "begin" | "middle");
+        format!("{}{}", lyric.text, if goes_on { "-" } else { "" })
+    }
+
+    /// The chord symbol over the note as it would be typed, or nothing.
+    pub fn chord_symbol_of(&self, note: NoteRef) -> String {
+        let Some((measure, event)) = self.event_of(note) else {
+            return String::new();
+        };
+        let here = measure
+            .harmonies
+            .iter()
+            .rev()
+            .find(|h| h.onset == event.onset && h.staff.unwrap_or(1) == event.staff);
+        here.map(craft_notation::chord_text).unwrap_or_default()
+    }
+
+    /// The measure and the chord or rest that `note` counts in.
+    fn event_of(&self, note: NoteRef) -> Option<(&craft_notation::Measure, &craft_notation::Event)> {
+        let measure = self.editor.import().score.parts.get(note.part)?.measures.get(note.measure)?;
+        let mut notes = measure.events.iter().flat_map(|e| std::iter::repeat_n(e, e.notes.len().max(1)));
+        notes.nth(note.note).map(|e| (measure, e))
+    }
+
+    /// See [`Editor::slur`].
+    pub fn slur(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.slur(note)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::unslur`].
+    pub fn unslur(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.unslur(note)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::write_rest`].
+    pub fn write_rest(&mut self, note: NoteRef, length: Option<(NoteValue, u8)>) -> Result<(), Error> {
+        self.editor.write_rest(note, length)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::triplet`].
+    pub fn triplet(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.triplet(note)?;
         self.laid_out_again()
     }
 
@@ -191,11 +426,15 @@ impl Document {
 
     fn laid_out_again(&mut self) -> Result<(), Error> {
         (self.options, self.pages) = lay_out(&self.editor)?;
+        if self.strip.is_some() {
+            self.strip = Some(self.laid_in_a_line()?);
+            self.line = OnceLock::new();
+        }
         Ok(())
     }
 
     pub fn is_modified(&self) -> bool {
-        self.editor.is_modified()
+        self.unsaved || self.editor.is_modified()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -228,14 +467,21 @@ impl Document {
         }
         written?;
         self.editor.mark_saved();
+        self.unsaved = false;
         Ok(())
     }
 
     /// The note whose head is at or next to the point, in the units of [`Document::page_size`].
     pub fn note_at(&self, page: usize, x: f32, y: f32) -> Option<NoteRef> {
         let unit = self.unit();
-        let (x, y) = (x / unit, y / unit);
-        let heads = &self.pages.get(page)?.heads;
+        let (mut x, y) = (x / unit, y / unit);
+        let heads = match &self.strip {
+            Some((_, line)) => {
+                x += page as f32 * Self::PIECE;
+                &line.heads
+            }
+            None => &self.pages.get(page)?.heads,
+        };
         let far = |head: &&craft_engrave::Head| (head.x - x).powi(2) + (head.y - y).powi(2);
         let nearest = heads.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
         (far(&nearest) <= 1.5).then_some(nearest.note)
@@ -244,25 +490,142 @@ impl Document {
     /// The page a note is on and the middle of its head there.
     pub fn place_of(&self, note: NoteRef) -> Option<(usize, f32, f32)> {
         let unit = self.unit();
-        self.pages.iter().enumerate().find_map(|(index, page)| {
+        let shown = match &self.strip {
+            Some((_, line)) => std::slice::from_ref(line),
+            None => &self.pages,
+        };
+        shown.iter().enumerate().find_map(|(index, page)| {
             let head = page.heads.iter().find(|h| h.note == note)?;
-            Some((index, head.x * unit, head.y * unit))
+            let (index, x) = self.piece(index, head.x);
+            Some((index, x * unit, head.y * unit))
         })
     }
 
-    /// The note after `from` (or before it) in its part, and the first one if nothing is chosen.
+    /// The note after `from` (or before it) on its staff, and the first one if nothing is chosen.
     pub fn neighbour(&self, from: Option<NoteRef>, forward: bool) -> Option<NoteRef> {
         let mut notes: Vec<NoteRef> = self.pages.iter().flat_map(|p| p.heads.iter().map(|h| h.note)).collect();
         let Some(from) = from else {
             return notes.into_iter().min_by_key(|n| (n.part, n.measure, n.note));
         };
-        notes.retain(|n| n.part == from.part);
+        let staff = self.line_of(from).map(|l| l.0);
+        notes.retain(|n| n.part == from.part && self.line_of(*n).map(|l| l.0) == staff);
         let order = |n: &NoteRef| (n.measure, n.note);
         if forward {
             notes.into_iter().filter(|n| order(n) > order(&from)).min_by_key(order)
         } else {
             notes.into_iter().filter(|n| order(n) < order(&from)).max_by_key(order)
         }
+    }
+
+    /// The note nearest to `from` on the staff above it (or below it), in the same measure.
+    pub fn line_neighbour(&self, from: NoteRef, up: bool) -> Option<NoteRef> {
+        let heads = || self.pages.iter().flat_map(|p| &p.heads);
+        let line = |n: NoteRef| self.line_of(n).map(|l| (n.part, l.0));
+        let here = line(from)?;
+        let x = heads().find(|h| h.note == from)?.x;
+        let others = heads()
+            .filter(|h| h.note.measure == from.measure)
+            .filter_map(|h| Some((line(h.note)?, h)));
+        let others: Vec<_> = others.filter(|(l, _)| if up { *l < here } else { *l > here }).collect();
+        let next = if up {
+            others.iter().map(|o| o.0).max()
+        } else {
+            others.iter().map(|o| o.0).min()
+        }?;
+        let near = others
+            .iter()
+            .filter(|o| o.0 == next)
+            .min_by(|a, b| (a.1.x - x).abs().total_cmp(&(b.1.x - x).abs()));
+        near.map(|o| o.1.note)
+    }
+
+    /// The note that writing goes on to after `from`: the next one of the same voice.
+    pub fn next_written(&self, from: NoteRef) -> Option<NoteRef> {
+        let line = self.line_of(from)?;
+        let mut note = from;
+        // Notes tied to `from` changed with it, so writing goes on after them.
+        let mut tied = self.ties(from).0;
+        loop {
+            note = self.neighbour(Some(note), true)?;
+            // The other notes of its chord sound with `from`, so they are not after it.
+            if self.line_of(note).as_ref() == Some(&line) && !self.same_chord(from, note) {
+                let (start, stop) = self.ties(note);
+                if !(tied && stop) {
+                    return Some(note);
+                }
+                tied = start;
+            }
+        }
+    }
+
+    fn same_chord(&self, a: NoteRef, b: NoteRef) -> bool {
+        let measure = self.editor.import().score.parts.get(a.part).and_then(|p| p.measures.get(a.measure));
+        let Some(measure) = measure.filter(|_| (a.part, a.measure) == (b.part, b.measure)) else {
+            return false;
+        };
+        let events: Vec<usize> = measure
+            .events
+            .iter()
+            .enumerate()
+            .flat_map(|(i, e)| std::iter::repeat_n(i, e.notes.len().max(1)))
+            .collect();
+        events.get(a.note) == events.get(b.note)
+    }
+
+    /// Whether a tie starts and whether one ends at a note.
+    pub fn ties(&self, note: NoteRef) -> (bool, bool) {
+        let measure = self
+            .editor
+            .import()
+            .score
+            .parts
+            .get(note.part)
+            .and_then(|p| p.measures.get(note.measure));
+        let mut notes = measure
+            .into_iter()
+            .flat_map(|m| &m.events)
+            .flat_map(|e| (0..e.notes.len().max(1)).map(move |n| e.notes.get(n)));
+        notes.nth(note.note).flatten().map_or((false, false), |n| (n.tie_start, n.tie_stop))
+    }
+
+    /// The staff and voice a note is in.
+    fn line_of(&self, note: NoteRef) -> Option<(u8, String)> {
+        let measure = self.editor.import().score.parts.get(note.part)?.measures.get(note.measure)?;
+        let mut notes = measure.events.iter().flat_map(|e| std::iter::repeat_n(e, e.notes.len().max(1)));
+        notes.nth(note.note).map(|e| (e.staff, e.voice.clone()))
+    }
+
+    /// The names of the parts, from the top.
+    pub fn parts(&self) -> Vec<String> {
+        self.editor.import().score.parts.iter().map(|p| p.name.clone()).collect()
+    }
+
+    /// The printed number of each measure of a part, and whether it has notes.
+    pub fn measures(&self, part: usize) -> Vec<(String, bool)> {
+        let measures = self.editor.import().score.parts.get(part).map(|p| p.measures.as_slice());
+        let filled = |m: &craft_notation::Measure| m.events.iter().any(|e| !e.notes.is_empty());
+        measures.unwrap_or_default().iter().map(|m| (m.number.clone(), filled(m))).collect()
+    }
+
+    /// The first note or rest of a measure of a part.
+    pub fn first_in(&self, part: usize, measure: usize) -> Option<NoteRef> {
+        let heads = self.pages.iter().flat_map(|p| p.heads.iter().map(|h| h.note));
+        heads.filter(|n| n.part == part && n.measure == measure).min_by_key(|n| n.note)
+    }
+
+    /// The meter, as its groups of beats over the beat unit, and the sharps (positive) or
+    /// flats (negative) in force in a measure of a part.
+    pub fn signature_at(&self, part: usize, measure: usize) -> (Option<(Vec<u32>, u32)>, i8) {
+        let mut found = (None, 0);
+        let measures = self.editor.import().score.parts.get(part).map(|p| p.measures.as_slice());
+        for change in measures.unwrap_or_default().iter().take(measure + 1).flat_map(|m| &m.changes) {
+            match &change.kind {
+                ChangeKind::Key { fifths, .. } => found.1 = *fifths,
+                ChangeKind::Meter { beats, beat_type } => found.0 = Some((beats.clone(), *beat_type)),
+                _ => {}
+            }
+        }
+        found
     }
 
     pub fn name_of(&self, note: NoteRef) -> Option<NoteName> {
@@ -300,44 +663,81 @@ impl Document {
             pitch,
             rest: found.is_none(),
             length: event.value.map(|v| (v, event.dots)),
+            tuplet: event.tuplet.is_some(),
         })
     }
 
     /// Points to a staff space.
-    fn unit(&self) -> f32 {
+    pub fn unit(&self) -> f32 {
         self.options.space_mm * 96.0 / 25.4
     }
 
     pub fn page_count(&self) -> usize {
-        self.pages.len()
+        match &self.strip {
+            Some((options, _)) => (options.width / Self::PIECE).ceil() as usize,
+            None => self.pages.len(),
+        }
     }
 
     /// The page's size in points of 1/96 inch, the unit of zoom 1.
     pub fn page_size(&self) -> (f32, f32) {
-        (self.options.width * self.unit(), self.options.height * self.unit())
+        let (width, height) = match &self.strip {
+            Some((options, _)) => (Self::PIECE, options.height),
+            None => (self.options.width, self.options.height),
+        };
+        (width * self.unit(), height * self.unit())
     }
 
     /// Draws page `index` at `scale` pixels to a point of [`Document::page_size`].
     pub fn draw(&self, index: usize, scale: f32, fonts: &Fonts) -> Result<Raster, Error> {
-        let page = self.pages.get(index).ok_or(Error::Draw)?;
-        let svg = craft_engrave::to_svg(
-            page,
-            &self.options,
-            &SvgOptions {
-                font: None,
-                font_family: MUSIC_FAMILY,
-            },
-        );
-        let parse = usvg::Options {
-            fontdb: fonts.database.clone(),
-            ..usvg::Options::default()
+        let (options, page) = match &self.strip {
+            Some((options, line)) if index < self.page_count() => (options, line),
+            Some(_) => return Err(Error::Draw),
+            None => (&self.options, self.pages.get(index).ok_or(Error::Draw)?),
         };
-        let tree = usvg::Tree::from_str(&svg, &parse).map_err(|_| Error::Draw)?;
+        let read = || {
+            let svg = craft_engrave::to_svg(
+                page,
+                options,
+                &SvgOptions {
+                    font: None,
+                    font_family: MUSIC_FAMILY,
+                },
+            );
+            let parse = usvg::Options {
+                fontdb: fonts.database.clone(),
+                ..usvg::Options::default()
+            };
+            usvg::Tree::from_str(&svg, &parse).map_err(|_| Error::Draw)
+        };
+        let page_tree;
+        let tree = if self.strip.is_none() {
+            page_tree = read()?;
+            &page_tree
+        } else if let Some(line) = self.line.get() {
+            line
+        } else {
+            let line = read()?;
+            self.line.get_or_init(|| line)
+        };
+        // A page is the whole picture; a piece of the line is a window into it.
+        let (wide, high) = self.page_size();
         let size = tree.size();
-        let scale = scale.min(MAX_SIDE / size.width().max(size.height()));
-        let (width, height) = ((size.width() * scale).ceil() as u32, (size.height() * scale).ceil() as u32);
+        let fit = wide
+            / if self.strip.is_some() {
+                Self::PIECE * self.unit()
+            } else {
+                size.width()
+            };
+        let left = if self.strip.is_some() { index as f32 * wide } else { 0.0 };
+        let scale = scale.min(MAX_SIDE / wide.max(high));
+        let (width, height) = ((wide * scale).ceil() as u32, (high * scale).ceil() as u32);
         let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(Error::Draw)?;
-        resvg::render(&tree, tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
+        resvg::render(
+            tree,
+            tiny_skia::Transform::from_scale(scale * fit, scale * fit).post_translate(-left * scale, 0.0),
+            &mut pixmap.as_mut(),
+        );
         Ok(Raster {
             width,
             height,
