@@ -206,3 +206,53 @@ fn notes_are_written_lengthened_and_deleted_by_place_and_undone() {
     }
     assert_eq!(list(&mut s), before);
 }
+
+const TWO_VOICES: &str = r#"<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>2</divisions><time><beats>2</beats><beat-type>4</beat-type></time></attributes>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type></note>
+<backup><duration>4</duration></backup>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><voice>2</voice><type>quarter</type></note>
+<note><pitch><step>D</step><octave>4</octave></pitch><duration>2</duration><voice>2</voice><type>quarter</type></note></measure></part></score-partwise>"#;
+
+#[test]
+fn a_note_listed_in_a_measure_with_two_voices_is_the_note_that_changes() {
+    let dir = folder("voices");
+    std::fs::write(dir.join("two.musicxml"), TWO_VOICES).unwrap();
+    let mut s = Session::start(&[&dir, &dir]);
+    assert!(!s.call("open_score", json!({"path": "two.musicxml"})).1);
+    let list = |s: &mut Session| s.call("list_notes", json!({"part": 1})).0["notes"].clone();
+    let before = list(&mut s);
+    let pitches = |l: &Value| l.as_array().unwrap().iter().map(|n| n["pitch"].clone()).collect::<Vec<_>>();
+    for (i, listed) in before.as_array().unwrap().iter().enumerate() {
+        let (done, failed) = s.call(
+            "change_pitch",
+            json!({"part": 1, "measure": listed["measure"], "note": listed["note"], "by": "octave", "amount": 1}),
+        );
+        assert!(!failed, "{done}");
+        let after = list(&mut s);
+        let moved: Vec<usize> = (0..pitches(&before).len())
+            .filter(|k| pitches(&before)[*k] != pitches(&after)[*k])
+            .collect();
+        assert_eq!(moved, vec![i], "only the listed note changes");
+        s.call("undo", json!({}));
+    }
+}
+
+#[test]
+fn a_new_name_is_never_written_over_a_file_that_appears_first() {
+    let dir = folder("race");
+    std::fs::write(dir.join("song.musicxml"), SCORE).unwrap();
+    let mut s = Session::start(&[&dir, &dir]);
+    assert!(!s.call("open_score", json!({"path": "song.musicxml"})).1);
+    assert!(!s.call("save_score", json!({"path": "copy.musicxml"})).1);
+    assert!(
+        s.call("save_score", json!({"path": "copy.musicxml"})).1,
+        "the second save finds the name taken"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty());
+}

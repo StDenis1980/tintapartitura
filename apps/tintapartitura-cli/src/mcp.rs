@@ -247,8 +247,16 @@ impl Partitura {
             }
             d.save(&target).map_err(|e| e.to_string())?;
         } else {
-            // A new name: nothing is replaced, so `Document::save` has no old file to put aside.
-            d.save(&target).map_err(|e| e.to_string())?;
+            // A new name is written the way a PDF is: beside it, then linked into place in one step
+            // that fails if the name was taken meanwhile, so nothing is replaced.
+            let folder = target.parent().ok_or("not a file name")?;
+            let part = folder.join(format!(".tinta-partitura-save-{}.tmp", std::process::id()));
+            let written = d
+                .save(&part)
+                .map_err(|e| e.to_string())
+                .and_then(|()| std::fs::read(&part).map_err(|e| e.to_string()));
+            let _ = std::fs::remove_file(&part);
+            write_new(&target, &written?)?;
         }
         Ok(json!({"saved": shown(&target)}))
     }
