@@ -107,7 +107,7 @@ Remove-Item -Force -ErrorAction SilentlyContinue ([IO.Path]::ChangeExtension($Ms
 $Portable = Join-Path $TargetDir "windows-package\$AppSlug-$Version-windows-$Arch-portable"
 Remove-Item -Recurse -Force $Portable -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Portable | Out-Null
-Copy-Item (Join-Path $Stage '*') $Portable
+Copy-Item (Join-Path $Stage '*') $Portable -Recurse
 Copy-Item (Join-Path $Root 'README.md') $Portable
 $Zip = Join-Path $Dist "$AppSlug-$Version-windows-$Arch-portable.zip"
 Remove-Item -Force $Zip -ErrorAction SilentlyContinue
