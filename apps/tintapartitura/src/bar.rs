@@ -75,6 +75,9 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.slur", None, Some("Slur")),
             Item("note.unslur", None, Some("Remove slur")),
             DIVIDER,
+            Item("note.lyric", None, Some("Lyrics")),
+            Item("note.chord_symbol", None, Some("Chord symbol")),
+            DIVIDER,
             Item("note.dynamic_pp", None, Some("pp")),
             Item("note.dynamic_p", None, Some("p")),
             Item("note.dynamic_mp", None, Some("mp")),
@@ -140,7 +143,7 @@ impl Viewer {
             "file.save" => open.is_some_and(|d| d.is_modified()),
             "file.save_as" | "file.save_pdf" | "measure.add" | "measure.remove" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
-            "note.tie" | "note.slur" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "note.tie" | "note.lyric" | "note.slur" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
             _ if command.starts_with("note.") => note.is_some(),
             _ => true,
         }

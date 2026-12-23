@@ -12,6 +12,7 @@ use crate::bar::{Search, Tab};
 use crate::new_score::{Answer, NewScoreDialog};
 use crate::shortcuts::ShortcutEditor;
 use crate::theme;
+use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{fill, tr};
 use tintapartitura::{Document, Fonts};
@@ -42,6 +43,8 @@ pub struct Viewer {
     pub reveal: bool,
     /// Draw one more frame after an edit.
     repaint: bool,
+    /// The field for lyrics or chord symbols, while it is open.
+    pub words: Option<Words>,
     /// What to do once the question about unsaved changes is answered.
     asking: Option<Leave>,
     /// The user chose to close without saving.
@@ -127,6 +130,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 pen: None,
                 reveal: false,
                 repaint: false,
+                words: None,
                 asking: None,
                 closing: false,
                 pages: Vec::new(),
@@ -240,6 +244,8 @@ impl Viewer {
             "note.chord_a" => self.add_to_chord(Step::A),
             "note.chord_b" => self.add_to_chord(Step::B),
             "note.tie" => self.tie(),
+            "note.lyric" => self.type_words(ctx, Kind::Lyric),
+            "note.chord_symbol" => self.type_words(ctx, Kind::Chord),
             "note.rest" => self.rest(),
             "note.triplet" => self.triplet(),
             "note.dot" => self.dot(),
@@ -909,7 +915,12 @@ impl Viewer {
             };
         }
         // Keys belong to a dialog while it is open.
-        if self.printing.is_some() || self.shortcuts.is_some() || self.search.is_some() || self.new_score.is_some() || self.asking.is_some()
+        if self.printing.is_some()
+            || self.shortcuts.is_some()
+            || self.search.is_some()
+            || self.new_score.is_some()
+            || self.asking.is_some()
+            || self.words.is_some()
         {
             return;
         }
@@ -1144,7 +1155,11 @@ impl eframe::App for Viewer {
         }
         egui::CentralPanel::default().show(ui, |ui| {
             if self.document.is_some() {
-                self.state_line(ui);
+                if self.words.is_some() {
+                    self.words_line(ui);
+                } else {
+                    self.state_line(ui);
+                }
                 ui.separator();
             }
             self.sheets(ui);

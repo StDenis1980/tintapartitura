@@ -122,6 +122,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::NothingToTie => "a tie needs the same note or a rest right after this one",
         EditError::NoTriplet => "a triplet cannot be made of this note",
         EditError::TripletInUse => "a triplet with notes after its first one stays",
+        EditError::UnknownChord => "that is not a chord symbol this program knows",
         _ => return error.to_string(),
     };
     text::tr(lang, text).to_owned()
@@ -331,6 +332,50 @@ impl Document {
     pub fn set_dynamic(&mut self, note: NoteRef, mark: Option<&str>) -> Result<(), Error> {
         self.editor.set_dynamic(note, mark)?;
         self.laid_out_again()
+    }
+
+    /// See [`Editor::set_lyric`].
+    pub fn set_lyric(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
+        self.editor.set_lyric(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_chord_symbol`].
+    pub fn set_chord_symbol(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
+        self.editor.set_chord_symbol(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// The first verse's syllable under the note as it would be typed, or nothing.
+    pub fn lyric_of(&self, note: NoteRef) -> String {
+        let Some((_, event)) = self.event_of(note) else {
+            return String::new();
+        };
+        let Some(lyric) = event.lyrics.iter().find(|l| l.verse == "1") else {
+            return String::new();
+        };
+        let goes_on = matches!(lyric.syllabic.as_str(), "begin" | "middle");
+        format!("{}{}", lyric.text, if goes_on { "-" } else { "" })
+    }
+
+    /// The chord symbol over the note as it would be typed, or nothing.
+    pub fn chord_symbol_of(&self, note: NoteRef) -> String {
+        let Some((measure, event)) = self.event_of(note) else {
+            return String::new();
+        };
+        let here = measure
+            .harmonies
+            .iter()
+            .rev()
+            .find(|h| h.onset == event.onset && h.staff.unwrap_or(1) == event.staff);
+        here.map(craft_notation::chord_text).unwrap_or_default()
+    }
+
+    /// The measure and the chord or rest that `note` counts in.
+    fn event_of(&self, note: NoteRef) -> Option<(&craft_notation::Measure, &craft_notation::Event)> {
+        let measure = self.editor.import().score.parts.get(note.part)?.measures.get(note.measure)?;
+        let mut notes = measure.events.iter().flat_map(|e| std::iter::repeat_n(e, e.notes.len().max(1)));
+        notes.nth(note.note).map(|e| (measure, e))
     }
 
     /// See [`Editor::slur`].

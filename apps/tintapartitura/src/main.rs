@@ -4,7 +4,7 @@
 //! places count from 1, a rest counted as a note. `WHAT` is `step:N`, `half:N` or `octave:N` (how
 //! far up, negative down), `write:A`…`write:G`, `length:1|2|4|8|16|32` with `.` for a dot, or
 //! `chord:A`…`chord:G`, `tie`, `slur`, `unslur`, `rest`, `triplet`, `delete`,
-//! `dynamic:pp`…`dynamic:ff` or `dynamic:none`, `key:SHARPS` or `meter:3/4` from that measure on. `--add-measures N` and `--remove-measures N` change the length at the end.
+//! `lyric:SYLLABLE`, `chordsym:NAME`, `dynamic:pp`…`dynamic:ff` or `dynamic:none`, `key:SHARPS` or `meter:3/4` from that measure on. `--add-measures N` and `--remove-measures N` change the length at the end.
 //! `tintapartitura --new OUT [--instrument ID]… [--title T] [--composer C] [--key SHARPS]
 //! [--time 3/4] [--measures N]` writes an empty score; flats are a negative key.
 //! `--export-settings FILE` and `--import-settings FILE` move the settings to another computer.
@@ -16,6 +16,7 @@ mod panels;
 mod shortcuts;
 mod theme;
 mod window;
+mod words;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -48,6 +49,8 @@ enum Change {
     Length(NoteValue, u8),
     Delete,
     Chord(Step),
+    Lyric(String),
+    ChordSymbol(String),
     Tie,
     Rest,
     Triplet,
@@ -102,6 +105,9 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             }
             "dynamic" => Change::Dynamic((value != "none").then(|| value.to_owned())),
             "chord" => Change::Chord(letter(value)?),
+            // An empty value takes the words away.
+            "lyric" => Change::Lyric(value.to_owned()),
+            "chordsym" => Change::ChordSymbol(value.to_owned()),
             "length" => {
                 let plain = value.trim_end_matches('.');
                 let length = match plain {
@@ -185,6 +191,8 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Delete => document.delete(note),
                     Change::Chord(step) => document.add_to_chord(note, step).map(|_| ()),
                     Change::Tie => document.tie(note).map(|_| ()),
+                    Change::Lyric(text) => document.set_lyric(note, &text),
+                    Change::ChordSymbol(text) => document.set_chord_symbol(note, &text),
                     Change::Rest => document.write_rest(note, None),
                     Change::Triplet => document.triplet(note),
                     Change::Slur => document.slur(note),
@@ -231,7 +239,9 @@ const USAGE: &str = "usage:
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
 length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, rest, triplet, delete,
-dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4.";
+dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
+lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
+An empty lyric: or chordsym: removes it.";
 
 /// A closed output, as with `--help | head -1`, is not an error.
 fn say(text: &str) -> Result<(), String> {

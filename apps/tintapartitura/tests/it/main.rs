@@ -173,3 +173,36 @@ fn the_keys_move_from_staff_to_staff() {
     let below = document.line_neighbour(top, false).unwrap();
     assert_eq!((below.part, document.line_neighbour(below, true)), (1, Some(top)));
 }
+
+#[test]
+fn a_song_takes_its_words_and_chord_symbols() {
+    let xml = craft_notation::new_score(&craft_notation::NewScore {
+        title: "Song",
+        composer: "",
+        parts: craft_notation::INSTRUMENTS
+            .first()
+            .map(|i| (i, "Voice".to_owned()))
+            .into_iter()
+            .collect(),
+        fifths: 0,
+        beats: 4,
+        beat_type: 4,
+        measures: 1,
+    })
+    .unwrap();
+    let mut document = Document::new_score(xml).unwrap();
+    let first = craft_notation::NoteRef {
+        part: 0,
+        measure: 0,
+        note: 0,
+    };
+    document.write(first, craft_notation::Step::C, None).unwrap();
+    document.set_lyric(first, "Ве-").unwrap();
+    document.set_chord_symbol(first, "Am7/G").unwrap();
+    // What the fields hold when they are opened again is what was typed.
+    assert_eq!(document.lyric_of(first), "Ве-");
+    assert_eq!(document.chord_symbol_of(first), "Am7/G");
+    assert!(document.set_chord_symbol(first, "hello").is_err());
+    document.set_lyric(first, "").unwrap();
+    assert_eq!(document.lyric_of(first), "");
+}
