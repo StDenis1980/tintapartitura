@@ -34,11 +34,18 @@ comes with the window's control channel.
 | Tool | What it does |
 |---|---|
 | `open_score` | Opens a MusicXML file (`.musicxml`, `.xml`, `.mxl`); refuses while unsaved changes would be lost unless `discard` |
+| `new_score` | Starts an empty score: instruments, title, composer, key, meter, measures |
 | `score_info` | Title, composer, parts with measure counts, pages, unsaved changes, what was not shown |
-| `list_notes` | The notes and rests of a part by measure (500 at a time), with the place the editing tools take |
+| `list_notes` | The notes and rests of a part by measure (500 at a time): place, pitch, length, ties, lyric, chord symbol |
 | `write_note` | Writes a note of a letter over a note or a rest, with an optional length |
-| `change_pitch` | Moves a note, and the notes tied to it, by letters, half steps or octaves |
-| `set_length`, `delete_note` | A new written length (the rest is filled with rests); take a note away |
+| `change_pitch` | Moves a note, and the notes tied to it, by letters, half steps or octaves, or to a letter and octave |
+| `add_to_chord`, `tie` | Adds a note above a chord; ties a note to the next one or takes the tie away |
+| `write_rest`, `set_length`, `triplet`, `delete_note` | Rests, lengths, triplets, deleting |
+| `slur`, `unslur` | Slurs a note to the next one of its voice; takes slurs away |
+| `set_dynamic`, `set_lyric`, `set_chord_symbol` | A dynamic mark, a lyric syllable, a chord symbol such as `F#m7` |
+| `set_key`, `set_meter` | Key (sharps or flats) and meter from a measure on |
+| `append_measure`, `remove_last_measure` | Add an empty measure at the end; remove an empty last one |
+| `add_instrument`, `remove_instrument` | Add a part under the others; take a part out |
 | `undo`, `redo` | Take back or redo a change |
 | `render_page` | A PNG of a page as it is now |
 | `export_pdf` | The whole score as a PDF, to a new file |
@@ -46,8 +53,7 @@ comes with the window's control channel.
 
 Parts, measures, notes and pages count from 1. `note` counts the notes and rests of a measure in file
 order, each note of a chord separately; `list_notes` gives the numbers. Every edit is the command the
-window runs, with the same refusals, and one undo step. New scores, chords, ties, rests, triplets and
-measures come with the window's next editing commands.
+window runs, with the same refusals, and one undo step.
 
 The score's text (title, lyrics, part names) is the file's own content; the server's instructions
 tell the assistant to treat it as data.
