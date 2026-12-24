@@ -148,8 +148,7 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/tintapartitura" "$APP/Contents/MacOS/$APP_TITLE"
 cp "$ROOT/assets/icons/tinta-partitura.icns" "$APP/Contents/Resources/$APP_TITLE.icns"
-# Document icons: staged now, named by CFBundleTypeIconFile once Info.plist.in declares document
-# types (it waits for the Apple-event handler, see the comment there).
+# Document icons, named by CFBundleTypeIconFile in Info.plist.in.
 cp "$ROOT"/assets/file-icons/*.icns "$APP/Contents/Resources/"
 cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$ROOT/assets/fonts/Bravura-OFL.txt" "$APP/Contents/Resources/"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" -e "s/@BUILD_SHA@/$BUILD_SHA/g" \
