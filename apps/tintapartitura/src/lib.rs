@@ -382,6 +382,15 @@ impl Document {
         notes.nth(note.note).map(|e| (measure, e))
     }
 
+    /// Where writing goes after `from`: past the last measure one is added. The window and
+    /// the tools go on in this one way.
+    pub fn move_on(&mut self, from: NoteRef) -> Result<Option<NoteRef>, Error> {
+        if self.next_written(from).is_none() {
+            self.append_measure()?;
+        }
+        Ok(self.next_written(from))
+    }
+
     /// See [`Editor::slur`].
     pub fn slur(&mut self, note: NoteRef) -> Result<(), Error> {
         self.editor.slur(note)?;
