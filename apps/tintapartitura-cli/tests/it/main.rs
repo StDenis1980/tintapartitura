@@ -385,3 +385,33 @@ fn marks_lyrics_chord_symbols_slurs_key_meter_and_instruments_are_written_and_un
             .all(|n| n["kind"] == "rest" && n["lyric"].is_null())
     );
 }
+
+#[test]
+fn text_for_a_lyric_a_chord_symbol_or_a_dynamic_has_a_limit() {
+    let dir = folder("limits");
+    let mut s = Session::start(&[&dir, &dir]);
+    assert!(
+        !s.call("new_score", json!({"instruments": [{"instrument": "voice"}], "measures": 1}))
+            .1
+    );
+    assert!(
+        !s.call(
+            "write_note",
+            json!({"part": 1, "measure": 1, "note": 1, "step": "C", "length": {"value": "quarter"}})
+        )
+        .1
+    );
+    let at = json!({"part": 1, "measure": 1, "note": 1});
+    let big = "a".repeat(5000);
+    for (tool, key) in [("set_lyric", "text"), ("set_chord_symbol", "text"), ("set_dynamic", "mark")] {
+        let mut args = at.clone();
+        args[key] = json!(big);
+        let (answer, failed) = s.call(tool, args);
+        assert!(failed, "{tool} took 5000 characters: {answer}");
+    }
+    // The score is as it was, and an ordinary syllable still goes in.
+    assert_eq!(s.call("score_info", json!({})).0["canUndo"], true);
+    let mut ok = at.clone();
+    ok["text"] = json!("la");
+    assert!(!s.call("set_lyric", ok).1);
+}

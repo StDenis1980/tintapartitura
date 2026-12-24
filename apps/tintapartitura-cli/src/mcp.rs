@@ -21,6 +21,11 @@ const MAX_LINE: usize = 4 * 1024 * 1024;
 const MAX_NOTES: usize = 500;
 /// A page picture is at most this many times the page's size at 96 dpi.
 const MAX_ZOOM: f64 = 3.0;
+/// The longest lyric syllable, chord symbol and dynamic mark, in characters: a refusal says so
+/// instead of putting a huge string into the score.
+const MAX_SYLLABLE: usize = 100;
+const MAX_CHORD_SYMBOL: usize = 64;
+const MAX_MARK: usize = 16;
 
 const INSTRUCTIONS: &str = "Tinta Partitura is a music notation program. This server holds one score at a time. \
 open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this server may read; new_score starts an \
@@ -270,6 +275,9 @@ impl Partitura {
     fn set_dynamic(&mut self, args: &Value) -> Result<Value, String> {
         let at = note_at(args)?;
         let mark = args.get("mark").and_then(Value::as_str).filter(|m| !m.is_empty());
+        if let Some(mark) = mark {
+            short(mark, MAX_MARK, "mark")?;
+        }
         Ok(self.edit(at, |d| d.set_dynamic(at, mark))?.1)
     }
 
@@ -279,6 +287,7 @@ impl Partitura {
             .get("text")
             .and_then(Value::as_str)
             .ok_or("`text` is a string (empty takes the syllable away)")?;
+        short(text, MAX_SYLLABLE, "text")?;
         let (_, mut answer) = self.edit(at, |d| d.set_lyric(at, text))?;
         answer["lyric"] = json!(non_empty(self.document()?.lyric_of(at)));
         Ok(answer)
@@ -290,6 +299,7 @@ impl Partitura {
             .get("text")
             .and_then(Value::as_str)
             .ok_or("`text` is a string such as F#m7 or Bb/D (empty takes it away)")?;
+        short(text, MAX_CHORD_SYMBOL, "text")?;
         let (_, mut answer) = self.edit(at, |d| d.set_chord_symbol(at, text))?;
         answer["chordSymbol"] = json!(non_empty(self.document()?.chord_symbol_of(at)));
         Ok(answer)
@@ -454,6 +464,14 @@ impl Partitura {
             .map_err(|e| e.to_string())?;
         Ok(image_result(&png, "image/png", format!("Page {} of {}", page + 1, d.page_count())))
     }
+}
+
+/// `text` if it is at most `most` characters, else the refusal.
+fn short(text: &str, most: usize, name: &str) -> Result<(), String> {
+    if text.chars().count() > most {
+        return Err(format!("`{name}` is at most {most} characters"));
+    }
+    Ok(())
 }
 
 fn non_empty(text: String) -> Option<String> {
@@ -742,7 +760,7 @@ impl Tools for Partitura {
                 "Put a dynamic mark",
                 "Puts a dynamic (pp to ff) under the note; an empty or left-out `mark`, or the mark that is there, takes it away.",
                 object(
-                    note_props(json!({"mark": {"type": "string", "description": "Such as pp, p, mp, mf, f, ff."}})),
+                    note_props(json!({"mark": {"type": "string", "maxLength": MAX_MARK, "description": "Such as pp, p, mp, mf, f, ff."}})),
                     &["part", "measure", "note"],
                 ),
                 Effect::Edits,
@@ -752,7 +770,7 @@ impl Tools for Partitura {
                 "Put a lyric syllable",
                 "Puts a syllable of the first verse under the note; a hyphen at its end goes on in the next note's; empty text takes it away. The text is the score's own words.",
                 object(
-                    note_props(json!({"text": {"type": "string"}})),
+                    note_props(json!({"text": {"type": "string", "maxLength": MAX_SYLLABLE}})),
                     &["part", "measure", "note", "text"],
                 ),
                 Effect::Edits,
@@ -762,7 +780,7 @@ impl Tools for Partitura {
                 "Put a chord symbol",
                 "Puts a chord symbol such as F#m7 or Bb/D over the note, in place of one there; empty text takes it away.",
                 object(
-                    note_props(json!({"text": {"type": "string"}})),
+                    note_props(json!({"text": {"type": "string", "maxLength": MAX_CHORD_SYMBOL}})),
                     &["part", "measure", "note", "text"],
                 ),
                 Effect::Edits,
