@@ -27,6 +27,9 @@ Ctrl+N (or "New score…") asks for title, composer, instruments, meter, key and
 on one page and starts at the first rest. Typing past the last measure adds one; Ctrl+B adds an
 empty measure and Ctrl+Shift+B removes the last one if it has no notes.
 
+AI assistants: `tintapartitura-cli mcp --automation-read-root DIR --automation-write-root DIR`,
+see [docs/mcp.md](docs/mcp.md).
+
 Shift+A–G adds a note on top of the chord, and T ties the note to the next one (writing it first
 if a rest follows, also across the barline); T again takes the tie away.
 

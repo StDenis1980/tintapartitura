@@ -433,6 +433,11 @@ impl Document {
         Ok(())
     }
 
+    /// The score as it reads now, for a program that works without the window.
+    pub fn score(&self) -> &craft_notation::Score {
+        &self.editor.import().score
+    }
+
     pub fn is_modified(&self) -> bool {
         self.unsaved || self.editor.is_modified()
     }

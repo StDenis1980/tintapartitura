@@ -1,0 +1,22 @@
+[package]
+name = "tintapartitura-cli"
+description = "Tinta Partitura without a window: the MCP server for AI assistants"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "tintapartitura-cli"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+tintapartitura = { path = "../tintapartitura" }
+craft-notation.workspace = true
+craft-mcp-server.workspace = true
+serde_json.workspace = true
+resvg.workspace = true
