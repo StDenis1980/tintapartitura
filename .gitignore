@@ -2,3 +2,5 @@
 *.musicxml
 *.mxl
 *.pdf
+__pycache__/
+*.pyc

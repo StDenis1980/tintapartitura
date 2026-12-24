@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Tinta Partitura
+GenericName=Music notation
+Comment=Write, read and print music scores
+Exec=tintapartitura %F
+TryExec=tintapartitura
+Icon=io.github.stdenis1980.tintapartitura
+Terminal=false
+StartupNotify=true
+StartupWMClass=io.github.stdenis1980.tintapartitura
+Categories=AudioVideo;Audio;Music;
+Keywords=music;notation;score;sheet music;musicxml;mxl;partitura;
+MimeType=application/vnd.recordare.musicxml+xml;application/vnd.recordare.musicxml;

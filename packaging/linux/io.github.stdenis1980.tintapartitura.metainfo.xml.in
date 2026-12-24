@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.stdenis1980.tintapartitura</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <name>Tinta Partitura</name>
+  <summary>Write, read and print music scores</summary>
+  <developer id="io.github.stdenis1980">
+    <name>Tinta Office</name>
+  </developer>
+  <description>
+    <p>
+      Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.stdenis1980.tintapartitura.desktop</launchable>
+  <url type="homepage">https://tintaoffice.com</url>
+  <url type="bugtracker">https://github.com/StDenis1980/tintapartitura/issues</url>
+  <url type="vcs-browser">https://github.com/StDenis1980/tintapartitura</url>
+  <content_rating type="oars-1.1"/>
+  <keywords>
+    <keyword>music</keyword>
+    <keyword>notation</keyword>
+    <keyword>score</keyword>
+    <keyword>sheet music</keyword>
+    <keyword>musicxml</keyword>
+    <keyword>mxl</keyword>
+    <keyword>partitura</keyword>
+  </keywords>
+  <provides>
+    <binary>tintapartitura</binary>
+    <mediatype>application/vnd.recordare.musicxml+xml</mediatype>
+  </provides>
+  <releases>
+    <release version="@VERSION@" date="@DATE@"/>
+  </releases>
+</component>

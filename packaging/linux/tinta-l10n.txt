@@ -1,0 +1,66 @@
+# Tinta Partitura: translations of the desktop entry and AppStream metadata (packaging/linux/tinta-l10n.py).
+# language<TAB>English, exactly as in the files<TAB>translation. AI-made (Claude), not reviewed by native speakers. `pt` is European Portuguese (pt-PT); `pt_BR` is Brazilian.
+
+uk	Music notation	Нотний редактор
+es	Music notation	Notación musical
+pl	Music notation	Notacja muzyczna
+de	Music notation	Notensatz
+fr	Music notation	Notation musicale
+it	Music notation	Notazione musicale
+ro	Music notation	Notație muzicală
+cs	Music notation	Notace hudby
+lt	Music notation	Muzikos užrašymas
+ca	Music notation	Notació musical
+ca@valencia	Music notation	Notació musical
+gl	Music notation	Notación musical
+eu	Music notation	Musika-notazioa
+pt	Music notation	Notação musical
+pt_BR	Music notation	Notação musical
+
+uk	Write, read and print music scores	Пишіть, читайте й друкуйте нотні партитури
+es	Write, read and print music scores	Escribe, lee e imprime partituras
+pl	Write, read and print music scores	Pisz, czytaj i drukuj partytury
+de	Write, read and print music scores	Partituren schreiben, lesen und drucken
+fr	Write, read and print music scores	Écrivez, lisez et imprimez des partitions
+it	Write, read and print music scores	Scrivi, leggi e stampa spartiti
+ro	Write, read and print music scores	Scrieți, citiți și tipăriți partituri
+cs	Write, read and print music scores	Pište, čtěte a tiskněte noty
+lt	Write, read and print music scores	Rašykite, skaitykite ir spausdinkite partitūras
+ca	Write, read and print music scores	Escriu, llegeix i imprimeix partitures
+ca@valencia	Write, read and print music scores	Escriviu, lligiu i imprimiu partitures
+gl	Write, read and print music scores	Escribe, le e imprime partituras
+eu	Write, read and print music scores	Idatzi, irakurri eta inprimatu partiturak
+pt	Write, read and print music scores	Escreva, leia e imprima partituras
+pt_BR	Write, read and print music scores	Escreva, leia e imprima partituras
+
+uk	music;notation;score;sheet music;musicxml;mxl;partitura;	музика;нотація;ноти;партитура;нотний редактор;musicxml;mxl;partitura;
+es	music;notation;score;sheet music;musicxml;mxl;partitura;	música;notación;partitura;partituras;musicxml;mxl;
+pl	music;notation;score;sheet music;musicxml;mxl;partitura;	muzyka;notacja;nuty;partytura;musicxml;mxl;partitura;
+de	music;notation;score;sheet music;musicxml;mxl;partitura;	musik;notation;noten;partitur;musicxml;mxl;partitura;
+fr	music;notation;score;sheet music;musicxml;mxl;partitura;	musique;notation;partition;solfège;musicxml;mxl;partitura;
+it	music;notation;score;sheet music;musicxml;mxl;partitura;	musica;notazione;spartito;spartiti;musicxml;mxl;partitura;
+ro	music;notation;score;sheet music;musicxml;mxl;partitura;	muzică;notație;partitură;partituri;musicxml;mxl;partitura;
+cs	music;notation;score;sheet music;musicxml;mxl;partitura;	hudba;notace;noty;partitura;musicxml;mxl;
+lt	music;notation;score;sheet music;musicxml;mxl;partitura;	muzika;užrašymas;natos;partitūra;musicxml;mxl;partitura;
+ca	music;notation;score;sheet music;musicxml;mxl;partitura;	música;notació;partitura;partitures;musicxml;mxl;
+ca@valencia	music;notation;score;sheet music;musicxml;mxl;partitura;	música;notació;partitura;partitures;musicxml;mxl;
+gl	music;notation;score;sheet music;musicxml;mxl;partitura;	música;notación;partitura;partituras;musicxml;mxl;
+eu	music;notation;score;sheet music;musicxml;mxl;partitura;	musika;notazioa;partitura;partiturak;musicxml;mxl;
+pt	music;notation;score;sheet music;musicxml;mxl;partitura;	música;notação;partitura;partituras;musicxml;mxl;
+pt_BR	music;notation;score;sheet music;musicxml;mxl;partitura;	música;notação;partitura;partituras;musicxml;mxl;
+
+uk	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura — нотний редактор із Tinta Office: відкривайте партитури MusicXML, читайте їх, записуйте ноти, друкуйте або зберігайте в PDF. Вона безкоштовна й має відкритий код.
+es	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura es la aplicación de notación musical de Tinta Office: abre una partitura MusicXML, léela, escribe notas e imprímela o guárdala como PDF. Es gratuita y de código abierto.
+pl	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura to program do notacji muzycznej z pakietu Tinta Office: otwórz partyturę MusicXML, czytaj ją, wpisuj nuty, drukuj ją lub zapisz jako PDF. Jest bezpłatny i ma otwarty kod.
+de	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura ist das Notensatzprogramm von Tinta Office: Öffnen Sie eine MusicXML-Partitur, lesen Sie sie, schreiben Sie Noten und drucken Sie sie oder speichern Sie sie als PDF. Es ist kostenlos und quelloffen.
+fr	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura est l’application de notation musicale de Tinta Office : ouvrez une partition MusicXML, lisez-la, écrivez des notes, puis imprimez-la ou enregistrez-la en PDF. Elle est gratuite et libre.
+it	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura è l’app di notazione musicale di Tinta Office: apri uno spartito MusicXML, leggilo, scrivi note e stampalo o salvalo in PDF. È gratuita e open source.
+ro	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura este aplicația de notație muzicală din Tinta Office: deschideți o partitură MusicXML, citiți-o, scrieți note și tipăriți-o sau salvați-o ca PDF. Este gratuită și open source.
+cs	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura je aplikace pro notový zápis z balíku Tinta Office: otevřete partituru MusicXML, čtěte ji, pište noty a tiskněte ji nebo ji uložte jako PDF. Je zdarma a s otevřeným kódem.
+lt	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura yra Tinta Office muzikos užrašymo programa: atidarykite MusicXML partitūrą, skaitykite ją, rašykite natas ir spausdinkite arba išsaugokite kaip PDF. Ji nemokama ir atvirojo kodo.
+ca	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura és l’aplicació de notació musical de Tinta Office: obre una partitura MusicXML, llegeix-la, escriu notes i imprimeix-la o desa-la com a PDF. És gratuïta i de codi obert.
+ca@valencia	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura és l’aplicació de notació musical de Tinta Office: òbriu una partitura MusicXML, lligiu-la, escriviu notes i imprimiu-la o deseu-la com a PDF. És gratuïta i de codi obert.
+gl	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura é a aplicación de notación musical de Tinta Office: abre unha partitura MusicXML, léa, escribe notas e imprímea ou gárdaa como PDF. É gratuíta e de código aberto.
+eu	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	Tinta Partitura Tinta Office-en musika-notazioko aplikazioa da: ireki MusicXML partitura bat, irakurri, idatzi notak eta inprimatu edo gorde PDF gisa. Doakoa eta kode irekikoa da.
+pt	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	O Tinta Partitura é a aplicação de notação musical do Tinta Office: abra uma partitura MusicXML, leia-a, escreva notas e imprima-a ou guarde-a como PDF. É gratuita e de código aberto.
+pt_BR	Tinta Partitura is the music notation app of Tinta Office: open a MusicXML score, read it, write notes, and print it or save it as PDF. It is free and open source.	O Tinta Partitura é o aplicativo de notação musical do Tinta Office: abra uma partitura MusicXML, leia-a, escreva notas e imprima-a ou salve-a como PDF. É gratuito e de código aberto.
