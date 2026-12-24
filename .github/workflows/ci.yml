@@ -22,6 +22,8 @@ concurrency:
 env:
   # Without the translations the build would quietly be English only.
   CRAFT_I18N_REQUIRED: "1"
+  # The fonts, checked out beside this repository below.
+  CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
 
 jobs:
   check:
@@ -50,6 +52,15 @@ jobs:
           repository: StDenis1980/craft-i18n
           ref: ${{ steps.i18n.outputs.rev }}
           path: craft-i18n
+          persist-credentials: false
+      - name: Read the fonts' commit
+        id: fonts
+        run: echo "rev=$(tr -d '[:space:]' < craft-fonts.rev)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: StDenis1980/craft-fonts
+          ref: ${{ steps.fonts.outputs.rev }}
+          path: craft-fonts
           persist-credentials: false
       - name: System libraries
         if: runner.os == 'Linux'
