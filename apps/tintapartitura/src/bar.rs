@@ -100,7 +100,10 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("view.parts", None, Some("Parts panel")),
             Item("view.properties", None, Some("Properties panel")),
         ],
-        Tab::Help => &[Item("app.shortcuts", None, Some("Keyboard Shortcuts…"))],
+        Tab::Help => &[
+            Item("app.shortcuts", None, Some("Keyboard Shortcuts…")),
+            Item("app.share", None, Some("Share Tinta Office")),
+        ],
     }
 }
 

@@ -106,6 +106,10 @@ struct PrintDialog {
     copies: u32,
 }
 
+/// What "Share Tinta Office" copies. Nothing is sent: `ref=app` only lets the website tell a
+/// shared link apart in its own page statistics.
+const SHARE_URL: &str = "https://tintaoffice.com/?ref=app";
+
 pub fn run(score: Option<PathBuf>) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -314,6 +318,14 @@ impl Viewer {
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
             "app.import_settings" => self.import_settings(ctx),
+            "app.share" => {
+                ctx.copy_text(SHARE_URL.to_owned());
+                self.message = tr(
+                    self.lang,
+                    "Link to Tinta Office copied. Paste it in a message or an e-mail to share it.",
+                )
+                .to_owned();
+            }
             _ => {
                 if let Some(&(_, value)) = LENGTHS.iter().find(|l| l.0 == command) {
                     self.set_length(value, 0);
