@@ -23,6 +23,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="$ROOT/packaging/macos"
+# The Bravura music font is built in from a craft-fonts checkout (apps/tintapartitura/build.rs); its
+# licence goes into the bundle.
+export CRAFT_FONTS_DIR="$(cd "${CRAFT_FONTS_DIR:-$ROOT/../craft-fonts}" && pwd)"
+FONTS="$CRAFT_FONTS_DIR"
 APP_TITLE="Tinta Partitura"
 SLUG=tinta-partitura
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
@@ -150,7 +154,8 @@ cp "$WORK/bin/tintapartitura" "$APP/Contents/MacOS/$APP_TITLE"
 cp "$ROOT/assets/icons/tinta-partitura.icns" "$APP/Contents/Resources/$APP_TITLE.icns"
 # Document icons, named by CFBundleTypeIconFile in Info.plist.in.
 cp "$ROOT"/assets/file-icons/*.icns "$APP/Contents/Resources/"
-cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$ROOT/assets/fonts/Bravura-OFL.txt" "$APP/Contents/Resources/"
+cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$APP/Contents/Resources/"
+cp "$FONTS/fonts/bravura/OFL.txt" "$APP/Contents/Resources/Bravura-OFL.txt"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" -e "s/@BUILD_SHA@/$BUILD_SHA/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"

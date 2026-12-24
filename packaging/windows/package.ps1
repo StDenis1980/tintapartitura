@@ -46,6 +46,8 @@ if (-not $Version) { throw 'could not read [workspace.package] version from Carg
 # MSI ProductVersion is numeric (major.minor.build); pre-release tags are dropped there.
 $MsiVersion = ($Version -split '-')[0]
 
+# CRAFT_FONTS_DIR: the craft-fonts checkout the build reads Bravura from (absolute path).
+if (-not $env:CRAFT_FONTS_DIR) { $env:CRAFT_FONTS_DIR = (Resolve-Path (Join-Path $Root '..\craft-fonts')).Path }
 $Target = switch ($Arch) { 'x64' { 'x86_64-pc-windows-msvc' } 'arm64' { 'aarch64-pc-windows-msvc' } }
 $Dist = if ($env:DIST) { $env:DIST } else { Join-Path $Root 'dist\release' }
 $TargetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $Root 'target' }
@@ -84,8 +86,9 @@ Copy-Item (Join-Path $Bin 'tintapartitura.exe') $Stage
 foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE') {
   Copy-Item (Join-Path $Root $f) $Stage
 }
-# The Bravura music font is compiled into the program; its licence travels with it.
-Copy-Item (Join-Path $Root 'assets\fonts\Bravura-OFL.txt') $Stage
+# The Bravura music font is compiled into the program from a craft-fonts checkout; its licence
+# travels with it.
+Copy-Item (Join-Path $env:CRAFT_FONTS_DIR 'fonts\bravura\OFL.txt') (Join-Path $Stage 'Bravura-OFL.txt')
 # Document icons (assets/file-icons), installed as icons\*.ico: named by the ProgIDs' DefaultIcon.
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'icons') | Out-Null
 Copy-Item (Join-Path $Root 'assets\file-icons\*.ico') (Join-Path $Stage 'icons')
