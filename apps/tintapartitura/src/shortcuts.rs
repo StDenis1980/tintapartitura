@@ -20,28 +20,32 @@ impl ShortcutEditor {
         let platform = keymap.platform();
         let response = egui::Modal::new(egui::Id::unique("shortcuts")).show(ctx, |ui| {
             ui.heading(tr(lang, "Keyboard Shortcuts"));
-            egui::Grid::new("keys").num_columns(4).striped(true).show(ui, |ui| {
-                for (id, label, _) in COMMANDS {
-                    let command = CommandRef::new(id);
-                    let keys: Vec<String> = keymap
-                        .bindings(&command)
-                        .iter()
-                        .map(|b| b.trigger.chord.display(platform))
-                        .collect();
-                    ui.label(tr(lang, label));
-                    if self.recording == Some(id) {
-                        ui.label(tr(lang, "Press the keys, or Esc"));
-                    } else {
-                        ui.label(keys.join(", "));
+            // More commands than any screen shows at once; the buttons under them stay.
+            let height = (ui.ctx().content_rect().height() - 160.0).max(120.0);
+            egui::ScrollArea::vertical().max_height(height).show(ui, |ui| {
+                egui::Grid::new("keys").num_columns(4).striped(true).show(ui, |ui| {
+                    for (id, label, _) in COMMANDS {
+                        let command = CommandRef::new(id);
+                        let keys: Vec<String> = keymap
+                            .bindings(&command)
+                            .iter()
+                            .map(|b| b.trigger.chord.display(platform))
+                            .collect();
+                        ui.label(tr(lang, label));
+                        if self.recording == Some(id) {
+                            ui.label(tr(lang, "Press the keys, or Esc"));
+                        } else {
+                            ui.label(keys.join(", "));
+                        }
+                        if ui.button(tr(lang, "Change")).clicked() {
+                            self.recording = Some(id);
+                        }
+                        if ui.button(tr(lang, "Remove")).clicked() {
+                            changed |= EditSession::begin(keymap).clear(keymap, &command);
+                        }
+                        ui.end_row();
                     }
-                    if ui.button(tr(lang, "Change")).clicked() {
-                        self.recording = Some(id);
-                    }
-                    if ui.button(tr(lang, "Remove")).clicked() {
-                        changed |= EditSession::begin(keymap).clear(keymap, &command);
-                    }
-                    ui.end_row();
-                }
+                });
             });
             ui.horizontal(|ui| {
                 if ui.button(tr(lang, "Restore Defaults")).clicked() {

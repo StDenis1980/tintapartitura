@@ -963,9 +963,6 @@ impl Viewer {
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.select(None);
         }
-        if ui.input(|input| input.key_pressed(egui::Key::Backspace)) && self.selected.is_some() {
-            self.delete();
-        }
         if let Some(command) = self.pressed(ui) {
             self.run(ui.ctx(), command);
         }

@@ -168,10 +168,13 @@ pub fn keymap(lang: Lang, platform: Platform, overrides: Overrides) -> Keymap {
         .iter()
         .map(|&(id, label, key)| {
             let command = CommandDef::new(id, tr(lang, label), Scope::app());
-            match key.and_then(|text| Binding::parse(text).ok()) {
-                Some(binding) => command.with_default(binding),
-                None => command,
-            }
+            // Both keys that delete, so that a change of keys frees or moves either.
+            let second = (id == "note.delete").then_some("Backspace");
+            [key, second]
+                .into_iter()
+                .flatten()
+                .filter_map(|text| Binding::parse(text).ok())
+                .fold(command, CommandDef::with_default)
         })
         .collect();
     Keymap::new(catalog, Scopes::new(), platform).with_overrides(overrides)
