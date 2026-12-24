@@ -66,6 +66,10 @@ mod support {
         /// The tool's text answer and whether it failed.
         pub fn call(&mut self, tool: &str, args: Value) -> (Value, bool) {
             let reply = self.send("tools/call", json!({"name": tool, "arguments": args}));
+            if let Some(error) = reply.get("error") {
+                // A call that does not fit the tool's schema is refused before the tool runs.
+                return (error["message"].clone(), true);
+            }
             let result = &reply["result"];
             let text = result["content"][0]["text"].as_str().unwrap_or_default();
             (
@@ -255,4 +259,129 @@ fn a_new_name_is_never_written_over_a_file_that_appears_first() {
         .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
         .collect();
     assert!(leftovers.is_empty());
+}
+
+#[test]
+fn a_new_score_is_written_with_notes_chords_ties_rests_and_triplets_and_each_step_is_undone() {
+    let dir = folder("new");
+    let mut s = Session::start(&[&dir, &dir]);
+    let notes = |s: &mut Session| s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1})).0["notes"].clone();
+
+    let (info, failed) = s.call(
+        "new_score",
+        json!({"title": "Etude", "instruments": [{"instrument": "flute"}], "beats": 4, "beatType": 4, "measures": 2}),
+    );
+    assert!(!failed, "{info}");
+    assert_eq!(info["parts"][0]["measures"], 2);
+    assert_eq!(notes(&mut s)[0]["kind"], "rest");
+
+    let (written, failed) = s.call(
+        "write_note",
+        json!({"part": 1, "measure": 1, "note": 1, "step": "E", "length": {"value": "quarter"}}),
+    );
+    assert!(!failed, "{written}");
+    assert_eq!(written["kind"], "note");
+    assert_eq!(written["length"]["value"], "quarter");
+
+    let (chord, failed) = s.call("add_to_chord", json!({"part": 1, "measure": 1, "note": 1, "step": "G"}));
+    assert!(!failed, "{chord}");
+    let after_chord = notes(&mut s);
+    let pitched = |list: &Value| list.as_array().unwrap().iter().filter(|n| n["kind"] == "note").count();
+    assert_eq!(pitched(&after_chord), 2);
+
+    // A quarter after a quarter: the second beat is a rest to write over, then tie into it.
+    let rest_at = after_chord.as_array().unwrap().iter().position(|n| n["kind"] == "rest").unwrap() + 1;
+    let (_, failed) = s.call(
+        "write_note",
+        json!({"part": 1, "measure": 1, "note": rest_at, "step": "E", "length": {"value": "quarter"}}),
+    );
+    assert!(!failed);
+    let (tie, failed) = s.call("tie", json!({"part": 1, "measure": 1, "note": 1}));
+    assert!(!failed, "{tie}");
+    assert!(notes(&mut s).as_array().unwrap().iter().any(|n| n["tiedToNext"] == true));
+
+    let (_, failed) = s.call("append_measure", json!({}));
+    assert!(!failed);
+    let (_, failed) = s.call("remove_last_measure", json!({}));
+    assert!(!failed);
+
+    // Refused edits say why, and change nothing.
+    let before = notes(&mut s);
+    assert!(s.call("delete_note", json!({"part": 1, "measure": 9, "note": 1})).1);
+    assert!(s.call("write_note", json!({"part": 1, "measure": 1, "note": 1, "step": "H"})).1);
+    assert_eq!(notes(&mut s), before);
+
+    // Every edit can be taken back, down to the empty score.
+    let mut undone = 0;
+    while s.call("undo", json!({})).0["done"] == true {
+        undone += 1;
+        assert!(undone < 50);
+    }
+    assert!(undone >= 5);
+    assert!(notes(&mut s).as_array().unwrap().iter().all(|n| n["kind"] == "rest"));
+    assert!(s.call("redo", json!({})).0["done"] == true);
+
+    // The new score is saved to a new file and opens again.
+    assert!(!s.call("save_score", json!({"path": "etude.musicxml"})).1);
+    assert!(!s.call("open_score", json!({"path": "etude.musicxml"})).1);
+    let (triplet, failed) = s.call("triplet", json!({"part": 1, "measure": 1, "note": 1}));
+    assert!(!failed, "{triplet}");
+    assert!(notes(&mut s).as_array().unwrap().iter().any(|n| n["tuplet"] == true));
+}
+
+#[test]
+fn marks_lyrics_chord_symbols_slurs_key_meter_and_instruments_are_written_and_undone() {
+    let dir = folder("marks");
+    let mut s = Session::start(&[&dir, &dir]);
+    let (info, failed) = s.call("new_score", json!({"instruments": [{"instrument": "voice"}], "measures": 2}));
+    assert!(!failed, "{info}");
+    let at = |note: usize| json!({"part": 1, "measure": 1, "note": note});
+    let with = |note: usize, extra: Value| {
+        let mut a = at(note);
+        a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        a
+    };
+    for step in ["C", "D"] {
+        let note = if step == "C" { 1 } else { 2 };
+        assert!(
+            !s.call("write_note", with(note, json!({"step": step, "length": {"value": "quarter"}})))
+                .1
+        );
+    }
+    let notes = |s: &mut Session| s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1})).0["notes"].clone();
+
+    assert!(!s.call("set_lyric", with(1, json!({"text": "la-"}))).1);
+    assert!(!s.call("set_chord_symbol", with(1, json!({"text": "F#m7"}))).1);
+    let listed = notes(&mut s);
+    assert_eq!(listed[0]["lyric"], "la-");
+    assert!(listed[0]["chordSymbol"].as_str().unwrap().contains('m'));
+    assert!(!s.call("set_dynamic", with(1, json!({"mark": "mf"}))).1);
+    assert!(!s.call("slur", at(1)).1);
+    assert!(!s.call("unslur", at(1)).1);
+
+    let (key, failed) = s.call("set_key", json!({"part": 1, "measure": 1, "fifths": 2}));
+    assert!(!failed, "{key}");
+    assert_eq!(key["fifths"], 2);
+    let (_, failed) = s.call("set_meter", json!({"measure": 2, "beats": 3, "beatType": 4}));
+    assert!(!failed);
+    let (parts, failed) = s.call("add_instrument", json!({"instrument": "cello"}));
+    assert!(!failed, "{parts}");
+    assert_eq!(parts["parts"].as_array().unwrap().len(), 2);
+    assert!(!s.call("remove_instrument", json!({"part": 2})).1);
+    assert_eq!(s.call("score_info", json!({})).0["parts"].as_array().unwrap().len(), 1);
+    assert!(s.call("remove_instrument", json!({"part": 1})).1, "the only part stays");
+
+    let mut undone = 0;
+    while s.call("undo", json!({})).0["done"] == true {
+        undone += 1;
+        assert!(undone < 60);
+    }
+    assert!(undone >= 8);
+    assert!(
+        notes(&mut s)
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n["kind"] == "rest" && n["lyric"].is_null())
+    );
 }

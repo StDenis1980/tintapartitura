@@ -5309,6 +5309,7 @@ dependencies = [
 name = "tintapartitura-cli"
 version = "0.1.0"
 dependencies = [
+ "craft-i18n",
  "craft-mcp-server",
  "craft-notation",
  "resvg 0.48.1",
