@@ -17,6 +17,8 @@ mod new_score;
 mod panels;
 mod shortcuts;
 mod theme;
+mod tinta_feedback;
+mod tinta_feedback_send;
 mod window;
 mod words;
 

@@ -82,7 +82,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 78] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 79] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
@@ -161,6 +161,7 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 78] = [
     ("app.export_settings", "Export Settings…", None),
     ("app.import_settings", "Import Settings…", None),
     ("app.share", "Share Tinta Office", None),
+    ("app.feedback", "Send feedback…", None),
 ];
 
 /// The commands as the shortcut editor lists them, named in `lang`, with the user's changes.

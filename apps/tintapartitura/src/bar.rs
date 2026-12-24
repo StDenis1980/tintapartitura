@@ -103,6 +103,7 @@ fn items(tab: Tab) -> &'static [Item] {
         Tab::Help => &[
             Item("app.shortcuts", None, Some("Keyboard Shortcuts…")),
             Item("app.share", None, Some("Share Tinta Office")),
+            Item("app.feedback", None, Some("Send feedback…")),
         ],
     }
 }
@@ -223,6 +224,8 @@ impl Viewer {
                 }
                 let general = self.store.get().general.clone();
                 self.theme_menu(ui);
+                let code = I18N.code(self.lang);
+                let _ = crate::tinta_feedback::button(ui, &mut self.feedback, code);
                 self.panel_toggle(ui, "view.properties", general.properties_panel, false);
                 self.panel_toggle(ui, "view.parts", general.parts_panel, true);
                 let label = tr(lang, "Find a command…");

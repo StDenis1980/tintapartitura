@@ -12,6 +12,7 @@ use crate::bar::{Search, Tab};
 use crate::new_score::{Answer, NewScoreDialog};
 use crate::shortcuts::ShortcutEditor;
 use crate::theme;
+use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
@@ -57,6 +58,7 @@ pub struct Viewer {
     pub message: String,
     pub lang: craft_i18n::Lang,
     pub store: SettingsStore<Prefs>,
+    pub feedback: Feedback,
     pub keymap: Keymap,
     shortcuts: Option<ShortcutEditor>,
     pub tab: Tab,
@@ -152,6 +154,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 message: problems.join(" "),
                 lang,
                 store,
+                feedback: Feedback::default(),
                 keymap,
                 shortcuts: None,
                 tab: Tab::Home,
@@ -318,6 +321,7 @@ impl Viewer {
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
             "app.import_settings" => self.import_settings(ctx),
+            "app.feedback" => self.feedback.request(),
             "app.share" => {
                 ctx.copy_text(SHARE_URL.to_owned());
                 self.message = tr(
@@ -1161,6 +1165,9 @@ impl eframe::App for Viewer {
             self.tabs(ui);
             self.command_row(ui);
         });
+        let code = I18N.code(self.lang);
+        crate::tinta_feedback_send::tick(&mut self.feedback, code, self.store.dir());
+        self.feedback.show(ui.ctx(), code);
         self.print_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());
