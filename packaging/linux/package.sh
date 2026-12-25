@@ -21,6 +21,10 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 HERE="$ROOT/packaging/linux"
+# The Bravura music font is built in from a craft-fonts checkout (apps/tintapartitura/build.rs); its
+# licence is installed with the program.
+export CRAFT_FONTS_DIR="$(cd "${CRAFT_FONTS_DIR:-$ROOT/../craft-fonts}" && pwd)"
+FONTS="$CRAFT_FONTS_DIR"
 APP_ID=io.github.stdenis1980.tintapartitura
 SLUG=tinta-partitura
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
@@ -83,7 +87,8 @@ while read -r ext icon; do
 done <"$HERE/mime-icons.txt"
 DOC="$STAGE/usr/share/doc/$SLUG"
 mkdir -p "$DOC"
-cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$ROOT/README.md" "$ROOT/assets/fonts/Bravura-OFL.txt" "$DOC/"
+cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$ROOT/README.md" "$DOC/"
+install -Dm644 "$FONTS/fonts/bravura/OFL.txt" "$DOC/Bravura-OFL.txt"
 
 if command -v desktop-file-validate >/dev/null; then
   desktop-file-validate "$STAGE/usr/share/applications/$APP_ID.desktop"

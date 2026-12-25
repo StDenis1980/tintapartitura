@@ -7,3 +7,7 @@ TINTA_REPORT_URL = "https://report.tintaoffice.com"
 # Sent with it (x-tinta-report). Not a secret: every build carries it, and it only keeps stray
 # traffic out.
 TINTA_REPORT_KEY = "PYWQMlOu4MISW0AQun3FYyL3RXEuaAj-"
+
+# The Bravura music font: a checkout of craft-fonts next to this one. The build needs it
+# (apps/tintapartitura/build.rs); a CRAFT_FONTS_DIR in the environment wins.
+CRAFT_FONTS_DIR = { value = "../craft-fonts", relative = true }
