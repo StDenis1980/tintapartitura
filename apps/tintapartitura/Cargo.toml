@@ -26,3 +26,9 @@ thiserror.workspace = true
 
 [build-dependencies]
 craft-i18n-build.workspace = true
+
+# Finder opens files by Apple event, not on the command line. Handling it needs Objective-C
+# class declarations, i.e. `unsafe`, which this workspace forbids; the audited crate wraps exactly
+# that behind a safe main-thread API (the same crate and version as PdfCraft).
+[target.'cfg(target_os = "macos")'.dependencies]
+fmv-macos-events = "=0.1.0"

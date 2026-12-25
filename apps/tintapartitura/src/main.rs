@@ -10,6 +10,8 @@
 //! `--export-settings FILE` and `--import-settings FILE` move the settings to another computer.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod apple_events;
 mod bar;
 mod new_score;
 mod panels;

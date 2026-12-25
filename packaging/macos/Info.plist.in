@@ -3,10 +3,11 @@
 <!-- Template: packaging/macos/package.sh substitutes @VERSION@ (full, e.g. 0.2.0-rc.1),
      @SHORT_VERSION@ (numeric X.Y.Z) and @BUILD_SHA@.
 
-     No CFBundleDocumentTypes and no mailto: URL scheme yet: Finder and other apps hand files and
-     links to a macOS app as Apple events, not as command-line arguments, and Tinta Partitura does
-     not receive Apple events yet. Declaring them now would put Tinta Partitura under "Open With"
-     and then open an empty window. They come with the Apple-event handler. -->
+     Document types: Tinta Partitura receives the open-documents Apple event
+     (apps/tintapartitura/src/apple_events.rs), so Finder double-clicks, "Open With" and drops on
+     the Dock icon open the score. LSHandlerRank Alternate: offered under "Open With", never taken
+     as the default by installing. CFBundleTypeIconFile names assets/file-icons/*.icns, which
+     package.sh copies into Resources. No mailto: URL scheme (Tinta Partitura sends no mail). -->
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key>
@@ -48,5 +49,32 @@
   <false/>
   <key>NSHumanReadableCopyright</key>
   <string>Copyright © the Tinta Office authors. MIT OR Apache-2.0.</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>MusicXML Score</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>musicxml</string>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>musicxml</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Compressed MusicXML Score</string>
+      <key>CFBundleTypeRole</key>
+      <string>Viewer</string>
+      <key>LSHandlerRank</key>
+      <string>Alternate</string>
+      <key>CFBundleTypeIconFile</key>
+      <string>mxl</string>
+      <key>CFBundleTypeExtensions</key>
+      <array><string>mxl</string></array>
+    </dict>
+  </array>
 </dict>
 </plist>
