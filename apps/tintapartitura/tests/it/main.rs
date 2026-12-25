@@ -294,3 +294,28 @@ fn changed_keys_come_back_from_exported_settings() {
         "Backspace moved away from deleting"
     );
 }
+
+#[test]
+fn the_consent_to_error_reports_stays_on_its_computer() {
+    use craft_settings::{Location, SettingsStore};
+    use tintapartitura::settings::{self, Prefs};
+
+    let dir = std::env::temp_dir().join(format!("tintapartitura-consent-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+    let (mut one, _) = SettingsStore::<Prefs>::open(Location::Dir(dir.join("one")));
+    one.update(|prefs| {
+        prefs.reports.consent = Some(true);
+        prefs.reports.install_id = id.into();
+    });
+    assert!(!settings::export(&one).unwrap().contains(id));
+
+    // A file that carries them anyway, as written by hand or by another build.
+    let file = dir.join("exported.json");
+    std::fs::write(&file, one.export_bundle(&[]).unwrap()).unwrap();
+    let (mut two, _) = SettingsStore::<Prefs>::open(Location::Dir(dir.join("two")));
+    settings::import(&mut two, &file).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(two.get().reports.consent, None);
+    assert!(two.get().reports.install_id.is_empty());
+}

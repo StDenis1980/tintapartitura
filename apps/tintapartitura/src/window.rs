@@ -230,11 +230,7 @@ impl Viewer {
         else {
             return;
         };
-        let written = self
-            .store
-            .export_bundle(&[])
-            .map_err(|e| e.to_string())
-            .and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
+        let written = settings::export(&self.store).and_then(|text| std::fs::write(&path, text).map_err(|e| e.to_string()));
         self.message = match written {
             Ok(()) => fill(self.lang, "Saved {path}", "path", &path.display().to_string()),
             Err(error) => error,

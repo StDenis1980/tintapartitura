@@ -104,13 +104,22 @@ pub fn open() -> (SettingsStore<Prefs>, Vec<String>) {
     (store, problems)
 }
 
+/// Keys that stay on this computer: the consent to error reports is asked on each one, and the
+/// installation id is never shared between two.
+const LOCAL_KEYS: &[&str] = &["reports"];
+
+/// The settings as a file to restore them from, without the keys that stay here.
+pub fn export(store: &SettingsStore<Prefs>) -> Result<String, String> {
+    store.export_bundle(LOCAL_KEYS).map_err(|e| e.to_string())
+}
+
 /// Lays the settings file at `path` over the current ones and saves them.
 pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Result<(), String> {
     if std::fs::metadata(path).map_err(|e| e.to_string())?.len() > craft_settings::bundle::MAX_BUNDLE_BYTES as u64 {
         return Err("the file is too large".into());
     }
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    store.import_bundle(&text, &[]).map_err(|e| e.to_string())?;
+    store.import_bundle(&text, LOCAL_KEYS).map_err(|e| e.to_string())?;
     store.flush().map_err(|e| e.to_string())
 }
 

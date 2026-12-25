@@ -365,6 +365,9 @@ pub fn tick(prefs: &mut ReportsPrefs, locale: &str) -> bool {
     if !prefs.install_id.is_empty() && !id_ok(&prefs.install_id) {
         prefs.install_id.clear();
     }
+    if prefs.forget_pending.as_deref().is_some_and(|id| !id_ok(id)) {
+        prefs.forget_pending = None;
+    }
     if prefs.consent.is_none() {
         // The distribution already asked (or decided): no question at the first start.
         prefs.consent = system_choice();
