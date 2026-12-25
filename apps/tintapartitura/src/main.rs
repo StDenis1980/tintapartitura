@@ -19,6 +19,7 @@ mod shortcuts;
 mod theme;
 mod tinta_feedback;
 mod tinta_feedback_send;
+mod tinta_report;
 mod window;
 mod words;
 

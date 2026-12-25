@@ -13,6 +13,39 @@ pub struct Prefs {
     pub general: General,
     /// Shortcuts the user changed; the rest keep their defaults.
     pub shortcuts: Overrides,
+    /// The choice about automatic error reports.
+    pub reports: ReportsPrefs,
+}
+
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Default, Debug)]
+#[serde(default)]
+pub struct ReportsPrefs {
+    /// `None` until the person answered the first-start question.
+    pub consent: Option<bool>,
+    /// The random id reports are filed under on the server, made when they are first allowed.
+    /// Not tied to the person.
+    pub install_id: String,
+    /// An id whose reports the server should delete; cleared once the server confirmed.
+    pub forget_pending: Option<String>,
+}
+
+impl ReportsPrefs {
+    /// Asks for this installation's reports to be deleted; later ones go under a new id.
+    pub fn forget(&mut self) {
+        if !self.install_id.is_empty() {
+            self.forget_pending = Some(std::mem::take(&mut self.install_id));
+        }
+    }
+}
+
+/// A valid installation id: the lowercase 8-4-4-4-12 hex form.
+pub fn id_ok(id: &str) -> bool {
+    let groups: Vec<&str> = id.split('-').collect();
+    groups.len() == 5
+        && groups
+            .iter()
+            .zip([8, 4, 4, 4, 12])
+            .all(|(g, n)| g.len() == n && g.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
@@ -82,7 +115,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 79] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 81] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
@@ -162,6 +195,8 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 79] = [
     ("app.import_settings", "Import Settings…", None),
     ("app.share", "Share Tinta Office", None),
     ("app.feedback", "Send feedback…", None),
+    ("app.error_reports", "Send error reports automatically", None),
+    ("app.forget_reports", "Delete my reports from the server", None),
 ];
 
 /// The commands as the shortcut editor lists them, named in `lang`, with the user's changes.
@@ -180,4 +215,25 @@ pub fn keymap(lang: Lang, platform: Platform, overrides: Overrides) -> Keymap {
         })
         .collect();
     Keymap::new(catalog, Scopes::new(), platform).with_overrides(overrides)
+}
+
+#[cfg(test)]
+mod reports_tests {
+    use super::*;
+
+    /// Deleting the reports keeps the old id until the server confirmed, and drops it from use.
+    #[test]
+    fn forget_moves_the_id_to_the_pending_deletion() {
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let mut reports = ReportsPrefs {
+            consent: Some(true),
+            install_id: id.into(),
+            forget_pending: None,
+        };
+        reports.forget();
+        assert_eq!(reports.forget_pending.as_deref(), Some(id));
+        assert!(reports.install_id.is_empty());
+        reports.forget();
+        assert_eq!(reports.forget_pending.as_deref(), Some(id), "nothing to forget keeps the request");
+    }
 }

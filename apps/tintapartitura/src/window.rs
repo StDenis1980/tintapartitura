@@ -128,6 +128,9 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
         options,
         Box::new(move |creation| {
             let (store, problems) = settings::open();
+            if let Some(dir) = store.dir() {
+                crate::tinta_report::install(dir);
+            }
             let prefs = store.get();
             let lang = prefs.general.lang();
             let keymap = settings::keymap(lang, craft_keymap::egui::platform(&creation.egui_ctx), prefs.shortcuts.clone());
@@ -184,7 +187,42 @@ impl Viewer {
         self.keymap = settings::keymap(self.lang, craft_keymap::egui::platform(ctx), prefs.shortcuts.clone());
     }
 
+    /// The question about error reports, over everything, until it is answered once. A build
+    /// that cannot send reports never asks.
+    fn report_question(&mut self, ctx: &egui::Context) {
+        if !crate::tinta_report::available() || self.store.get().reports.consent.is_some() {
+            return;
+        }
+        let lang = self.lang;
+        egui::Modal::new(egui::Id::unique("error reports")).show(ctx, |ui| {
+            ui.set_max_width(460.0);
+            ui.heading(tr(lang, "Send error reports automatically?"));
+            ui.add_space(8.0);
+            ui.label(tr(lang, "When the app crashes or stops responding, it can send a report so the problem gets fixed without you writing to us. A report holds the app version, the system, the language and where in the code the error happened. Never the text of your documents, file names, folders, e-mail addresses or passwords."));
+            ui.add_space(6.0);
+            ui.label(tr(lang, "Reports go to Tinta Office (report.tintaoffice.com, stored in the EU) and are deleted after 90 days. You can change this at any time on the Help tab and delete your reports from the server there. Details: tintaoffice.com/aviso-legal"));
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                for (answer, word) in [(true, "Yes, send reports"), (false, "No")] {
+                    if ui.button(tr(lang, word)).clicked() {
+                        self.set_reports(|reports| reports.consent = Some(answer));
+                    }
+                }
+            });
+        });
+    }
+
+    /// Changes the choice about error reports and writes it at once, so it holds even if the app
+    /// crashes a moment later.
+    fn set_reports(&mut self, change: impl FnOnce(&mut settings::ReportsPrefs)) {
+        self.store.update(|prefs| change(&mut prefs.reports));
+        if let Err(error) = self.store.flush() {
+            log::warn!("settings were not saved: {error}");
+        }
+    }
+
     fn export_settings(&mut self) {
+        crate::tinta_report::idle();
         let Some(path) = rfd::FileDialog::new()
             .add_filter("JSON", &["json"])
             .set_file_name("tintapartitura-settings.json")
@@ -204,6 +242,7 @@ impl Viewer {
     }
 
     fn import_settings(&mut self, ctx: &egui::Context) {
+        crate::tinta_report::idle();
         let Some(path) = rfd::FileDialog::new().add_filter("JSON", &["json"]).pick_file() else {
             return;
         };
@@ -322,6 +361,14 @@ impl Viewer {
             "app.export_settings" => self.export_settings(),
             "app.import_settings" => self.import_settings(ctx),
             "app.feedback" => self.feedback.request(),
+            "app.error_reports" => {
+                let on = self.store.get().reports.consent != Some(true);
+                self.set_reports(|reports| reports.consent = Some(on));
+            }
+            "app.forget_reports" => {
+                self.set_reports(settings::ReportsPrefs::forget);
+                self.message = tr(self.lang, "Deletion requested: it completes the next time the app is online.").to_owned();
+            }
             "app.share" => {
                 ctx.copy_text(SHARE_URL.to_owned());
                 self.message = tr(
@@ -685,6 +732,7 @@ impl Viewer {
                 .and_then(|p| p.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
                 .or(Some(untitled));
+            crate::tinta_report::idle();
             let extension = self
                 .path
                 .as_ref()
@@ -749,6 +797,7 @@ impl Viewer {
     }
 
     fn choose_and_open(&mut self) {
+        crate::tinta_report::idle();
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("MusicXML", &["musicxml", "mxl", "xml"])
             .pick_file()
@@ -762,6 +811,7 @@ impl Viewer {
             return;
         };
         let name = format!("{}.pdf", document.title);
+        crate::tinta_report::idle();
         let Some(path) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).set_file_name(name).save_file() else {
             return;
         };
@@ -1154,6 +1204,8 @@ impl Viewer {
 
 impl eframe::App for Viewer {
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
+        crate::tinta_report::busy();
+        self.report_question(ui.ctx());
         let general = &self.store.get().general;
         theme::apply(ui.ctx(), &general.theme, &general.mode);
         self.commands(ui);
@@ -1167,6 +1219,10 @@ impl eframe::App for Viewer {
         });
         let code = I18N.code(self.lang);
         crate::tinta_feedback_send::tick(&mut self.feedback, code, self.store.dir());
+        let mut reports = self.store.get().reports.clone();
+        if crate::tinta_report::tick(&mut reports, code) {
+            self.set_reports(|kept| *kept = reports);
+        }
         self.feedback.show(ui.ctx(), code);
         self.print_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
@@ -1232,6 +1288,7 @@ impl eframe::App for Viewer {
         if self.store.is_dirty() {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(600));
         }
+        crate::tinta_report::idle();
     }
 
     fn on_exit(&mut self) {

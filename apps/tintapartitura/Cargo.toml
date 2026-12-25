@@ -16,6 +16,7 @@ craft-engrave.workspace = true
 craft-i18n.workspace = true
 craft-keymap.workspace = true
 craft-print.workspace = true
+getrandom.workspace = true
 craft-settings.workspace = true
 serde.workspace = true
 log.workspace = true
