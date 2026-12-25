@@ -12,6 +12,7 @@ use crate::bar::{Search, Tab};
 use crate::new_score::{Answer, NewScoreDialog};
 use crate::shortcuts::ShortcutEditor;
 use crate::theme;
+use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
@@ -57,6 +58,7 @@ pub struct Viewer {
     pub message: String,
     pub lang: craft_i18n::Lang,
     pub store: SettingsStore<Prefs>,
+    pub feedback: Feedback,
     pub keymap: Keymap,
     shortcuts: Option<ShortcutEditor>,
     pub tab: Tab,
@@ -106,6 +108,10 @@ struct PrintDialog {
     copies: u32,
 }
 
+/// What "Share Tinta Office" copies. Nothing is sent: `ref=app` only lets the website tell a
+/// shared link apart in its own page statistics.
+const SHARE_URL: &str = "https://tintaoffice.com/?ref=app";
+
 pub fn run(score: Option<PathBuf>) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -148,6 +154,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 message: problems.join(" "),
                 lang,
                 store,
+                feedback: Feedback::default(),
                 keymap,
                 shortcuts: None,
                 tab: Tab::Home,
@@ -314,6 +321,15 @@ impl Viewer {
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
             "app.import_settings" => self.import_settings(ctx),
+            "app.feedback" => self.feedback.request(),
+            "app.share" => {
+                ctx.copy_text(SHARE_URL.to_owned());
+                self.message = tr(
+                    self.lang,
+                    "Link to Tinta Office copied. Paste it in a message or an e-mail to share it.",
+                )
+                .to_owned();
+            }
             _ => {
                 if let Some(&(_, value)) = LENGTHS.iter().find(|l| l.0 == command) {
                     self.set_length(value, 0);
@@ -963,9 +979,6 @@ impl Viewer {
         if ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.select(None);
         }
-        if ui.input(|input| input.key_pressed(egui::Key::Backspace)) && self.selected.is_some() {
-            self.delete();
-        }
         if let Some(command) = self.pressed(ui) {
             self.run(ui.ctx(), command);
         }
@@ -1152,6 +1165,9 @@ impl eframe::App for Viewer {
             self.tabs(ui);
             self.command_row(ui);
         });
+        let code = I18N.code(self.lang);
+        crate::tinta_feedback_send::tick(&mut self.feedback, code, self.store.dir());
+        self.feedback.show(ui.ctx(), code);
         self.print_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());

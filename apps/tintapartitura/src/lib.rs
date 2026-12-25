@@ -65,6 +65,28 @@ impl Fonts {
     }
 }
 
+/// Music signs are private-use characters, which some system fonts use for drawings of their
+/// own; take them from the music font, or a chord name with a sharp is set in such a font.
+fn music_first() -> usvg::FontResolver<'static> {
+    use usvg::fontdb::{Family, Query};
+    let usual = usvg::FontResolver::default_fallback_selector();
+    usvg::FontResolver {
+        select_font: usvg::FontResolver::default_font_selector(),
+        select_fallback: Box::new(move |character, used, database| {
+            let query = Query {
+                families: &[Family::Name(MUSIC_FAMILY)],
+                ..Query::default()
+            };
+            let music = ('\u{E000}'..='\u{F8FF}')
+                .contains(&character)
+                .then(|| database.query(&query))
+                .flatten()
+                .filter(|id| !used.contains(id));
+            music.or_else(|| usual(character, used, database))
+        }),
+    }
+}
+
 fn text_faces(database: &usvg::fontdb::Database) -> Option<(String, Vec<Vec<u8>>)> {
     use usvg::fontdb::{Family, Query, Style, Weight};
     TEXT_FAMILIES.iter().find_map(|name| {
@@ -720,6 +742,7 @@ impl Document {
             );
             let parse = usvg::Options {
                 fontdb: fonts.database.clone(),
+                font_resolver: music_first(),
                 ..usvg::Options::default()
             };
             usvg::Tree::from_str(&svg, &parse).map_err(|_| Error::Draw)

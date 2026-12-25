@@ -2,6 +2,11 @@
 # Without it the program builds in English. A CRAFT_I18N_DIR in the environment wins.
 [env]
 CRAFT_I18N_DIR = { value = "../craft-i18n", relative = true }
+# Tinta Office feedback (Help > Send feedback); unset, the app never shows it or sends.
+TINTA_REPORT_URL = "https://report.tintaoffice.com"
+# Sent with it (x-tinta-report). Not a secret: every build carries it, and it only keeps stray
+# traffic out.
+TINTA_REPORT_KEY = "PYWQMlOu4MISW0AQun3FYyL3RXEuaAj-"
 
 # The Bravura music font: a checkout of craft-fonts next to this one. The build needs it
 # (apps/tintapartitura/build.rs); a CRAFT_FONTS_DIR in the environment wins.

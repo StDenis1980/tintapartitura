@@ -21,6 +21,8 @@ craft-settings = { git = "https://github.com/StDenis1980/craft-libs", rev = "36a
 craft-print = { git = "https://github.com/StDenis1980/craft-libs", rev = "36a7f2fe25b28d4239531ad80923970429e512cd" }
 eframe = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
 log = "0.4"
+png = "0.18"
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "_ring", "gzip", "platform-verifier"] }
 resvg = "0.48"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }

@@ -264,3 +264,33 @@ fn writing_goes_on_into_a_new_measure_at_the_end() {
     let next = document.move_on(first).unwrap().unwrap();
     assert!(next.measure > first.measure);
 }
+
+#[test]
+fn changed_keys_come_back_from_exported_settings() {
+    use craft_keymap::{Binding, CommandRef, EditSession, Platform, Policy};
+    use craft_settings::{Location, SettingsStore};
+    use tintapartitura::settings::{self, Prefs};
+
+    let dir = std::env::temp_dir().join(format!("tintapartitura-settings-{}", std::process::id()));
+    let (mut changed, _) = SettingsStore::<Prefs>::open(Location::Dir(dir.join("one")));
+    let mut keymap = settings::keymap(craft_i18n::Lang::EN, Platform::Windows, Default::default());
+    let (tie, delete) = (CommandRef::new("note.tie"), CommandRef::new("note.delete"));
+    assert_eq!(keymap.bindings(&delete).len(), 2, "Delete and Backspace");
+    let backspace = Binding::parse("Backspace").unwrap();
+    let mut session = EditSession::begin(&keymap);
+    session.assign(&mut keymap, &tie, backspace.clone(), Policy::Steal).unwrap();
+    changed.update(|prefs| prefs.shortcuts = keymap.overrides().clone());
+
+    let file = dir.join("exported.json");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(&file, changed.export_bundle(&[]).unwrap()).unwrap();
+    let (mut fresh, _) = SettingsStore::<Prefs>::open(Location::Dir(dir.join("two")));
+    settings::import(&mut fresh, &file).unwrap();
+    let restored = settings::keymap(craft_i18n::Lang::EN, Platform::Windows, fresh.get().shortcuts.clone());
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(restored.bindings(&tie), keymap.bindings(&tie));
+    assert!(
+        !restored.bindings(&delete).contains(&backspace),
+        "Backspace moved away from deleting"
+    );
+}
