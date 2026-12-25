@@ -2,3 +2,7 @@
 # Without it the program builds in English. A CRAFT_I18N_DIR in the environment wins.
 [env]
 CRAFT_I18N_DIR = { value = "../craft-i18n", relative = true }
+
+# The Bravura music font: a checkout of craft-fonts next to this one. The build needs it
+# (apps/tintapartitura/build.rs); a CRAFT_FONTS_DIR in the environment wins.
+CRAFT_FONTS_DIR = { value = "../craft-fonts", relative = true }

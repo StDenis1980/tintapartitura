@@ -5,7 +5,7 @@
 #   bash ~/vilna-partitura-test.sh
 #
 # What it does:
-#   1. clones StDenis1980/tintapartitura (branch $BRANCH) and craft-i18n (at craft-i18n.rev) into
+#   1. clones StDenis1980/tintapartitura (branch $BRANCH), craft-i18n (at craft-i18n.rev) and craft-fonts (main) into
 #      ~/tinta-partitura-test/src;
 #   2. builds the app inside the Flatpak SDK (freedesktop 25.08 + its Rust extension, with network
 #      for the crates), packages it with packaging/linux/package.sh (tar) and installs the tarball
@@ -58,12 +58,18 @@ fi
 git -C "$i18n" fetch -q origin && git -C "$i18n" checkout -q --detach "$rev" \
   || { say "FAIL craft-i18n checkout $rev"; exit 1; }
 say "craft-i18n: $(git -C "$i18n" rev-parse --short HEAD)"
+fonts="$SRC/craft-fonts"
+if [ ! -d "$fonts/.git" ]; then
+  git clone -q https://github.com/StDenis1980/craft-fonts "$fonts" || { say "FAIL git clone craft-fonts"; exit 1; }
+fi
+git -C "$fonts" fetch -q origin main && git -C "$fonts" checkout -q --detach FETCH_HEAD || { say "FAIL craft-fonts checkout"; exit 1; }
+say "craft-fonts: $(git -C "$fonts" rev-parse --short HEAD)"
 
 # The test manifest: build in the SDK, then lay the files out as the release bundle does.
 cp "$app/packaging/linux/flatpak/$APP_ID.bundle.yml" "$WORK/release-manifest.yml"
-python3 - "$WORK" "$app" "$i18n" <<'PY'
+python3 - "$WORK" "$app" "$i18n" "$fonts" <<'PY'
 import re, sys
-work, app, i18n = sys.argv[1:4]
+work, app, i18n, fonts = sys.argv[1:5]
 text = open(f"{work}/release-manifest.yml", encoding="utf-8").read()
 head = text.split("build-options:")[0]  # id, runtime, finish-args: the release's own
 manifest = head + f"""sdk-extensions:
@@ -76,6 +82,7 @@ build-options:
   env:
     CARGO_HOME: /run/build/tintapartitura/cargo-home
     CRAFT_I18N_DIR: /run/build/tintapartitura/craft-i18n-src
+    CRAFT_FONTS_DIR: /run/build/tintapartitura/craft-fonts-src
 modules:
   - name: tintapartitura
     buildsystem: simple
@@ -93,6 +100,9 @@ modules:
       - type: dir
         path: {i18n}
         dest: craft-i18n-src
+      - type: dir
+        path: {fonts}
+        dest: craft-fonts-src
 """.replace("@APP@", "io.github.stdenis1980.tintapartitura")
 open(f"{work}/test-manifest.yml", "w", encoding="utf-8").write(manifest)
 PY

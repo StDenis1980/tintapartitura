@@ -11,7 +11,7 @@ use resvg::{tiny_skia, usvg};
 pub mod settings;
 pub mod text;
 
-pub const MUSIC_FONT: &[u8] = include_bytes!("../../../assets/fonts/Bravura.otf");
+pub const MUSIC_FONT: &[u8] = include_bytes!(env!("TINTAPARTITURA_MUSIC_FONT"));
 const MUSIC_FAMILY: &str = "Bravura";
 /// Larger files are refused before they are read.
 const MAX_FILE: u64 = 64 << 20;
