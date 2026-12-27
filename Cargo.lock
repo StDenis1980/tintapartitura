@@ -5312,6 +5312,7 @@ dependencies = [
  "craft-settings",
  "eframe",
  "fmv-macos-events",
+ "getrandom 0.4.4",
  "log",
  "png",
  "resvg 0.48.1",

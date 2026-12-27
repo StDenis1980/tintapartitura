@@ -104,6 +104,8 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("app.shortcuts", None, Some("Keyboard Shortcuts…")),
             Item("app.share", None, Some("Share Tinta Office")),
             Item("app.feedback", None, Some("Send feedback…")),
+            Item("app.error_reports", None, Some("Send error reports automatically")),
+            Item("app.forget_reports", None, Some("Delete my reports from the server")),
         ],
     }
 }
@@ -146,6 +148,8 @@ impl Viewer {
             "edit.redo" => open.is_some_and(|d| d.can_redo()),
             "file.save" => open.is_some_and(|d| d.is_modified()),
             "file.save_as" | "file.save_pdf" | "measure.add" | "measure.remove" => open.is_some(),
+            "app.error_reports" => crate::tinta_report::available(),
+            "app.forget_reports" => !self.store.get().reports.install_id.is_empty(),
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
             "note.tie" | "note.lyric" | "note.slur" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
@@ -274,6 +278,7 @@ impl Viewer {
         let general = &self.store.get().general;
         let shown = (id == "view.parts" && general.parts_panel) || (id == "view.properties" && general.properties_panel);
         let chosen = shown
+            || (id == "app.error_reports" && self.store.get().reports.consent == Some(true))
             || note.is_some_and(|n| match id {
                 "note.dot" => n.length.is_some_and(|l| l.1 > 0),
                 "note.triplet" => n.tuplet,

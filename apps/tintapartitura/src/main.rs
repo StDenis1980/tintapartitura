@@ -19,6 +19,7 @@ mod shortcuts;
 mod theme;
 mod tinta_feedback;
 mod tinta_feedback_send;
+mod tinta_report;
 mod window;
 mod words;
 
@@ -227,7 +228,7 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
 }
 
 fn export_settings(out: &std::path::Path) -> Result<(), String> {
-    let text = settings::open().0.export_bundle(&[]).map_err(|e| e.to_string())?;
+    let text = settings::export(&settings::open().0)?;
     std::fs::write(out, text).map_err(|e| e.to_string())
 }
 

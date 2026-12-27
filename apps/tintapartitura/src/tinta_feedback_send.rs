@@ -15,14 +15,14 @@ use serde_json::{Value, json};
 use crate::tinta_feedback::{Draft, Feedback, Outcome, base64};
 
 /// Where the reports server is; a build without it cannot send.
-const ENDPOINT: Option<&str> = option_env!("TINTA_REPORT_URL");
+pub(crate) const ENDPOINT: Option<&str> = option_env!("TINTA_REPORT_URL");
 /// Only keeps stray traffic out; every build carries it.
 const KEY: &str = match option_env!("TINTA_REPORT_KEY") {
     Some(key) => key,
     None => "",
 };
 /// The name the server knows this app by.
-const APP: &str = "partitura";
+pub(crate) const APP: &str = "partitura";
 
 /// Feedback kept waiting for a connection; older ones are deleted.
 const MAX_QUEUED: usize = 10;
@@ -131,7 +131,7 @@ fn diagnostics() -> Value {
 
 /// POST JSON; the status and the reply (`null` when it isn't JSON), or `None` when the server
 /// could not be reached.
-fn post_json(endpoint: &str, path: &str, body: &Value) -> Option<(u16, Value)> {
+pub(crate) fn post_json(endpoint: &str, path: &str, body: &Value) -> Option<(u16, Value)> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(20)))
         .http_status_as_error(false)
