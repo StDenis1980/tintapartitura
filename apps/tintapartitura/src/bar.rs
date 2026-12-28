@@ -85,6 +85,9 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.second_voice", None, Some("Second voice")),
             Item("note.delete", None, Some("Delete note")),
             DIVIDER,
+            Item("note.spread_chords", None, Some("Spread chords…")),
+            Item("note.combine_parts", None, Some("Combine into chords…")),
+            DIVIDER,
             Item("note.slur", None, Some("Slur")),
             Item("note.unslur", None, Some("Remove slur")),
             DIVIDER,
@@ -207,6 +210,8 @@ impl Viewer {
             | "file.save_part_pdf"
             | "file.save_all_parts"
             | "score.check"
+            | "note.spread_chords"
+            | "note.combine_parts"
             | "file.save_template"
             | "measure.add"
             | "measure.remove" => open.is_some(),

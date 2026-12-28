@@ -12,6 +12,7 @@
 
 #[cfg(target_os = "macos")]
 mod apple_events;
+mod arrange_window;
 mod bar;
 mod check_window;
 mod new_score;

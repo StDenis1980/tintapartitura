@@ -75,6 +75,7 @@ pub struct Viewer {
     transposing: Option<(i8, Option<usize>)>,
     /// The part the "Save a part" dialog has chosen, while it is open.
     pub(crate) check: Option<crate::check_window::CheckWindow>,
+    pub(crate) arrange: Option<crate::arrange_window::ArrangeWindow>,
     /// The name being typed for a new template.
     naming_template: Option<String>,
     exporting_part: Option<Option<usize>>,
@@ -239,6 +240,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 transposing: None,
                 exporting_part: None,
                 check: None,
+                arrange: None,
                 naming_template: None,
                 failed: None,
                 printing: None,
@@ -476,6 +478,8 @@ impl Viewer {
             "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
             "file.save_all_parts" => self.export_all_parts(),
             "score.check" => self.show_check(),
+            "note.spread_chords" => self.show_arrange(false),
+            "note.combine_parts" => self.show_arrange(true),
             "measure.letters_every_8" => self.letter_rehearsals(Some(8)),
             "measure.letters_at_double_bars" => self.letter_rehearsals(None),
             "file.save_template" => self.naming_template = self.document.as_ref().map(|d| d.title.clone()),
@@ -1657,6 +1661,7 @@ impl Viewer {
             || self.transposing.is_some()
             || self.exporting_part.is_some()
             || self.naming_template.is_some()
+            || self.arrange.is_some()
             || self.failed.is_some()
             || self.asking.is_some()
             || self.words.is_some()
@@ -1899,6 +1904,7 @@ impl eframe::App for Viewer {
         self.export_part_dialog(ui.ctx());
         self.check_window(ui.ctx());
         self.name_template_dialog(ui.ctx());
+        self.arrange_window(ui.ctx());
         self.failure_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());

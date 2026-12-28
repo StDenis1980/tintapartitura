@@ -716,6 +716,39 @@ impl Partitura {
         self.info()
     }
 
+    fn arrange(&mut self, args: &Value, gather: bool) -> Result<Value, String> {
+        let (one, many) = if gather { ("into", "from") } else { ("part", "to") };
+        let single = place(args, one)?;
+        let others = args
+            .get(many)
+            .and_then(Value::as_array)
+            .filter(|a| a.len() <= 64)
+            .ok_or_else(|| format!("`{many}` is a list of parts"))?
+            .iter()
+            .map(|v| v.as_u64().and_then(|n| usize::try_from(n).ok()).and_then(|n| n.checked_sub(1)))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| format!("`{many}` is a list of parts, counted from 1"))?;
+        let first = place(args, "first")?;
+        let last = args.get("last").map(|_| place(args, "last")).transpose()?.unwrap_or(first);
+        if last < first || last - first > 2000 {
+            return Err("`last` comes after `first`".to_string());
+        }
+        let at = NoteRef {
+            part: single,
+            measure: first,
+            note: 0,
+        };
+        Ok(self
+            .edit(at, |d| {
+                if gather {
+                    d.combine_parts(&others, single, first, last)
+                } else {
+                    d.spread_chords(single, &others, first, last)
+                }
+            })?
+            .1)
+    }
+
     fn check_score(&mut self, args: &Value) -> Result<Value, String> {
         let mut ranges = tintapartitura::settings::Ranges::new();
         for range in args.get("ranges").and_then(Value::as_array).into_iter().flatten().take(64) {
@@ -1393,6 +1426,26 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "spread_chords",
+                "Spread chords over instruments",
+                "Writes the chords of measures `first` to `last` of `part` out over the parts `to`, the top note to the first of them, at sounding pitch, in place of what they held. Parts are counted from 1 and have one staff.",
+                object(
+                    json!({"part": {"type": "integer", "minimum": 1}, "to": {"type": "array", "items": {"type": "integer", "minimum": 1}}, "first": {"type": "integer", "minimum": 1}, "last": {"type": "integer", "minimum": 1}}),
+                    &["part", "to", "first"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
+                "combine_parts",
+                "Combine instruments into chords",
+                "Puts what the parts `from` play in measures `first` to `last` into chords of the part `into`. The parts that play in a measure must have the same rhythm. Parts are counted from 1 and have one staff.",
+                object(
+                    json!({"from": {"type": "array", "items": {"type": "integer", "minimum": 1}}, "into": {"type": "integer", "minimum": 1}, "first": {"type": "integer", "minimum": 1}, "last": {"type": "integer", "minimum": 1}}),
+                    &["from", "into", "first"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "check_score",
                 "Look the score over",
                 "What a player would stop at before the score is printed: notes outside an instrument's range, measures nobody plays or that do not add up, ties and slurs with one end, lettering that overlaps. Changes nothing. `ranges` overrides an instrument's usual range.",
@@ -1478,6 +1531,8 @@ impl Tools for Partitura {
             "export_pdf" => self.export_pdf(args),
             "export_parts" => self.export_parts(args),
             "check_score" => self.check_score(args),
+            "spread_chords" => self.arrange(args, false),
+            "combine_parts" => self.arrange(args, true),
             "save_template" => self.save_template(args),
             "new_from_template" => self.new_from_template(args),
             "save_score" => self.save_score(args),

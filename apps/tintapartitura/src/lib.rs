@@ -186,6 +186,19 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::LineThere => "a line already runs here",
         EditError::RepeatBar => "a repeat already ends this measure",
         EditError::ClipTooLong => "there are not enough measures left for what was copied",
+        EditError::ArrangeParts => "choose instruments with one staff each",
+        EditError::ArrangeVoices(measure) => {
+            let text = "measure {measure} has a second voice or staff: the parts cannot be rearranged there";
+            return text::fill(lang, text, "measure", &measure.to_string());
+        }
+        EditError::ArrangeRhythm(measure) => {
+            return text::fill(
+                lang,
+                "the parts have different rhythms in measure {measure}",
+                "measure",
+                &measure.to_string(),
+            );
+        }
         _ => return error.to_string(),
     };
     text::tr(lang, text).to_owned()
@@ -651,6 +664,18 @@ impl Document {
     /// See [`Editor::toggle_double_bar`].
     pub fn toggle_double_bar(&mut self, measure: usize) -> Result<(), Error> {
         self.editor.toggle_double_bar(measure)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::spread_chords`].
+    pub fn spread_chords(&mut self, from: usize, to: &[usize], first: usize, last: usize) -> Result<(), Error> {
+        self.editor.spread_chords(from, to, first, last)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::combine_parts`].
+    pub fn combine_parts(&mut self, from: &[usize], into: usize, first: usize, last: usize) -> Result<(), Error> {
+        self.editor.combine_parts(from, into, first, last)?;
         self.laid_out_again()
     }
 

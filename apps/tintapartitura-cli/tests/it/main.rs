@@ -194,6 +194,8 @@ fn files_outside_the_folders_are_refused_and_a_page_can_be_seen() {
     assert!(!failed && made.to_string().contains("Next"), "{made}");
     let (placed, failed) = s.call("letter_rehearsals", json!({"every": 2}));
     assert!(!failed && placed.to_string().contains("placed"), "{placed}");
+    let (spread, failed) = s.call("spread_chords", json!({"part": 1, "to": [1], "first": 1}));
+    assert!(!failed, "{spread}");
     let (parts, failed) = s.call("export_parts", json!({}));
     assert!(!failed, "{parts}");
     assert!(s.call("export_parts", json!({})).1, "a part is never replaced");
