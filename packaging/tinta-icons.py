@@ -62,11 +62,15 @@ def glyph(kind, small):
         # Two beamed eighth notes.
         def head(x, y, s):
             return f'<ellipse cx="{x}" cy="{y}" rx="{7.2 * s}" ry="{5.4 * s}" transform="rotate(-22 {x} {y})" fill="{c}"/>'
+        # The stems and the beam weigh to the upper right, so the notes are moved until they look
+        # centred: halfway between the centre of their outline and their centre of weight.
+        def centred(dx, dy, notes):
+            return f'<g transform="translate({dx} {dy})">{notes}</g>'
         if small:
-            return (head(40, 62, 1.25) + head(60, 58, 1.25)
+            return centred(-2.5, -1.4, head(40, 62, 1.25) + head(60, 58, 1.25)
                     + f'<rect x="45.6" y="37" width="5" height="25" fill="{c}"/><rect x="65.6" y="33" width="5" height="25" fill="{c}"/>'
                     + f'<path d="M45.6 37 L70.6 33 L70.6 43 L45.6 47 Z" fill="{c}"/>')
-        return (head(40, 62, 1) + head(60, 58, 1)
+        return centred(-2, -0.6, head(40, 62, 1) + head(60, 58, 1)
                 + f'<rect x="45.1" y="37" width="3" height="25" fill="{c}"/><rect x="65.1" y="33" width="3" height="25" fill="{c}"/>'
                 + f'<path d="M45.1 37 L68.1 33 L68.1 40.5 L45.1 44.5 Z" fill="{c}"/>')
     raise ValueError(kind)
