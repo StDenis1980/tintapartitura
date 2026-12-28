@@ -11,6 +11,8 @@ use tintapartitura::text::tr;
 pub enum Kind {
     Lyric,
     Chord,
+    Text,
+    Tempo,
 }
 
 /// The field while it is open.
@@ -44,6 +46,8 @@ impl Viewer {
             Kind::Lyric if document.name_of(note).is_some_and(|n| n.rest) => return,
             Kind::Lyric => document.lyric_of(note),
             Kind::Chord => document.chord_symbol_of(note),
+            Kind::Text => document.text_above(note),
+            Kind::Tempo => document.tempo(note),
         };
         // The key that opened the field is not the first letter in it.
         ctx.input_mut(|input| input.events.retain(|e| !matches!(e, egui::Event::Text(_))));
@@ -63,6 +67,10 @@ impl Viewer {
         let result = match words.kind {
             Kind::Lyric if words.text == document.lyric_of(words.note) => return true,
             Kind::Chord if words.text == document.chord_symbol_of(words.note) => return true,
+            Kind::Text if words.text == document.text_above(words.note) => return true,
+            Kind::Tempo if words.text == document.tempo(words.note) => return true,
+            Kind::Text => document.set_text_above(words.note, &words.text),
+            Kind::Tempo => document.set_tempo(words.note, &words.text),
             Kind::Lyric => document.set_lyric(words.note, &words.text),
             Kind::Chord => document.set_chord_symbol(words.note, &words.text),
         };
@@ -85,7 +93,9 @@ impl Viewer {
             if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
                 then = Then::Close;
             }
-            if input.consume_key(egui::Modifiers::NONE, egui::Key::Space) {
+            // Words and tempo marks have spaces in them.
+            let one_word = matches!(kind, Kind::Lyric | Kind::Chord);
+            if one_word && input.consume_key(egui::Modifiers::NONE, egui::Key::Space) {
                 then = Then::Next;
             }
             let hyphen = kind == Kind::Lyric && input.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == "-"));
@@ -97,7 +107,7 @@ impl Viewer {
             }
             input
                 .events
-                .retain(|e| !matches!(e, egui::Event::Text(t) if t == " " || (hyphen && t == "-")));
+                .retain(|e| !matches!(e, egui::Event::Text(t) if (one_word && t == " ") || (hyphen && t == "-")));
             then
         });
         let Some(words) = &mut self.words else { return };
@@ -107,6 +117,8 @@ impl Viewer {
                 "Chord symbol",
                 "For example F#m7 or Bb/D. Space: next note, Enter: done, Esc: cancel",
             ),
+            Kind::Text => ("Text over the note", "For example dolce or cresc. Enter: done, Esc: cancel"),
+            Kind::Tempo => ("Tempo mark", "For example Allegro 120, or just 96. Enter: done, Esc: cancel"),
         };
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(egui::RichText::new(tr(self.lang, label)).strong());

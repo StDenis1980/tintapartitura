@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_key, \
+write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -347,6 +347,32 @@ impl Partitura {
         let (_, mut answer) = self.edit(at, |d| d.set_chord_symbol(at, text))?;
         answer["chordSymbol"] = json!(non_empty(self.document()?.chord_symbol_of(at)));
         Ok(answer)
+    }
+
+    fn set_above(&mut self, args: &Value, tempo: bool) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let text = args
+            .get("text")
+            .and_then(Value::as_str)
+            .ok_or("`text` is a string (empty takes it away)")?;
+        short(text, MAX_SYLLABLE, "text")?;
+        Ok(self
+            .edit(at, |d| if tempo { d.set_tempo(at, text) } else { d.set_text_above(at, text) })?
+            .1)
+    }
+
+    fn change_measure(&mut self, args: &Value, insert: bool) -> Result<Value, String> {
+        let measure = place(args, "measure")?;
+        let at = NoteRef { part: 0, measure, note: 0 };
+        Ok(self
+            .edit(at, |d| {
+                if insert {
+                    d.insert_measure(measure)
+                } else {
+                    d.delete_measure(measure)
+                }
+            })?
+            .1)
     }
 
     fn set_key(&mut self, args: &Value) -> Result<Value, String> {
@@ -870,6 +896,40 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "set_text",
+                "Write over a note",
+                "Writes words such as dolce over the note, in place of those there; empty text takes them away.",
+                object(
+                    note_props(json!({"text": {"type": "string", "maxLength": MAX_SYLLABLE}})),
+                    &["part", "measure", "note", "text"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
+                "set_tempo",
+                "Set a tempo mark",
+                "Sets the tempo mark at the note: words, quarter notes a minute, or both (\"Allegro 120\"); empty text takes it away.",
+                object(
+                    note_props(json!({"text": {"type": "string", "maxLength": MAX_SYLLABLE}})),
+                    &["part", "measure", "note", "text"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
+                "insert_measure",
+                "Insert a measure",
+                "Puts an empty measure before `measure` in every part.",
+                object(args_of(&["measure"]), &["measure"]),
+                Effect::Edits,
+            ),
+            tool(
+                "delete_measure",
+                "Delete a measure",
+                "Takes `measure` out of every part, notes and all; undo brings it back.",
+                object(args_of(&["measure"]), &["measure"]),
+                Effect::Edits,
+            ),
+            tool(
                 "set_key",
                 "Change the key",
                 "Changes the key from a measure on, as the part reads it (sharps positive, flats negative); every part gets the same key. Notes keep their pitches.",
@@ -983,6 +1043,10 @@ impl Tools for Partitura {
             "set_dynamic" => self.set_dynamic(args),
             "set_lyric" => self.set_lyric(args),
             "set_chord_symbol" => self.set_chord_symbol(args),
+            "set_text" => self.set_above(args, false),
+            "set_tempo" => self.set_above(args, true),
+            "insert_measure" => self.change_measure(args, true),
+            "delete_measure" => self.change_measure(args, false),
             "set_key" => self.set_key(args),
             "set_meter" => self.set_meter(args),
             "add_instrument" => self.add_instrument(args),

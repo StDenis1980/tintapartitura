@@ -46,6 +46,10 @@ fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> 
 enum Change {
     Slur,
     Unslur,
+    Text(String),
+    Tempo(String),
+    InsertMeasure,
+    DeleteMeasure,
     Paste(usize, usize),
     Hairpin(bool),
     Repeat(bool),
@@ -107,6 +111,10 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
         let (first, last) = text.split_once('-').unwrap_or((text, text));
         let number = |n: &str| n.parse::<usize>().ok()?.checked_sub(1);
         Change::Paste(number(first)?, number(last)?)
+    } else if kind == "insert-measure" {
+        Change::InsertMeasure
+    } else if kind == "delete-measure" {
+        Change::DeleteMeasure
     } else if kind == "unslur" {
         Change::Unslur
     } else if kind == "mark" {
@@ -129,6 +137,8 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             // An empty value takes the words away.
             "lyric" => Change::Lyric(value.to_owned()),
             "chordsym" => Change::ChordSymbol(value.to_owned()),
+            "text" => Change::Text(value.to_owned()),
+            "tempo" => Change::Tempo(value.to_owned()),
             "length" => {
                 let plain = value.trim_end_matches('.');
                 let length = match plain {
@@ -214,6 +224,10 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Tie => document.tie(note).map(|_| ()),
                     Change::Lyric(text) => document.set_lyric(note, &text),
                     Change::ChordSymbol(text) => document.set_chord_symbol(note, &text),
+                    Change::Text(text) => document.set_text_above(note, &text),
+                    Change::Tempo(text) => document.set_tempo(note, &text),
+                    Change::InsertMeasure => document.insert_measure(note.measure),
+                    Change::DeleteMeasure => document.delete_measure(note.measure),
                     Change::Rest => document.write_rest(note, None),
                     Change::Triplet => document.triplet(note),
                     Change::Slur => document.slur(note),
@@ -265,7 +279,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, paste:FIRST[-LAST], mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

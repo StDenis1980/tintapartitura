@@ -77,6 +77,8 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.slur", None, Some("Slur")),
             Item("note.unslur", None, Some("Remove slur")),
             DIVIDER,
+            Item("note.text", None, Some("Text")),
+            Item("note.tempo", None, Some("Tempo")),
             Item("note.lyric", None, Some("Lyrics")),
             Item("note.chord_symbol", None, Some("Chord symbol")),
             DIVIDER,
@@ -99,6 +101,8 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.dynamic_ff", None, Some("ff")),
             DIVIDER,
             Item("measure.add", None, Some("Add measure")),
+            Item("measure.insert", None, Some("Insert measure before")),
+            Item("measure.delete", None, Some("Delete measure")),
             Item("measure.remove", None, Some("Remove last measure")),
         ],
         Tab::View => &[
@@ -171,8 +175,8 @@ impl Viewer {
             "app.forget_reports" => !self.store.get().reports.install_id.is_empty(),
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
-            "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.delete" | "note.sharpen"
-            | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "note.tie" | "note.text" | "note.tempo" | "measure.insert" | "measure.delete" | "note.lyric" | "note.slur"
+            | "note.crescendo" | "note.diminuendo" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
             // A rest can be held, but takes no other mark.
             "note.mark_fermata" | "measure.repeat_start" | "measure.repeat_end" => note.is_some(),
             _ if command.starts_with("note.mark_") => note.is_some_and(|n| !n.rest),

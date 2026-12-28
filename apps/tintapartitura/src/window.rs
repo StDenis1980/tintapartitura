@@ -261,6 +261,23 @@ impl Viewer {
         match command {
             "file.new" => self.new_score = Some(NewScoreDialog::default()),
             "file.open" => self.choose_and_open(),
+            "measure.insert" | "measure.delete" => {
+                if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
+                    let result = if command == "measure.insert" {
+                        document.insert_measure(note.measure)
+                    } else {
+                        document.delete_measure(note.measure)
+                    };
+                    if self.edited(Some(result)) {
+                        // The note is another one now: the start of the same place is picked.
+                        let here = self.document.as_ref().and_then(|d| {
+                            d.first_in(note.part, note.measure)
+                                .or_else(|| d.first_in(note.part, note.measure.checked_sub(1)?))
+                        });
+                        self.select(here);
+                    }
+                }
+            }
             "measure.add" => {
                 let result = self.document.as_mut().map(Document::append_measure);
                 self.edited(result);
@@ -328,6 +345,8 @@ impl Viewer {
             "note.chord_a" => self.add_to_chord(Step::A),
             "note.chord_b" => self.add_to_chord(Step::B),
             "note.tie" => self.tie(),
+            "note.text" => self.type_words(ctx, Kind::Text),
+            "note.tempo" => self.type_words(ctx, Kind::Tempo),
             "note.lyric" => self.type_words(ctx, Kind::Lyric),
             "note.chord_symbol" => self.type_words(ctx, Kind::Chord),
             "note.rest" => self.rest(),

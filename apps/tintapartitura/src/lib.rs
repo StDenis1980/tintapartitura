@@ -147,6 +147,8 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::UnknownChord => "that is not a chord symbol this program knows",
         EditError::ClipMeter => "what was copied has another time signature",
         EditError::ClipStaves => "what was copied has another number of staves",
+        EditError::OnlyMeasure => "a score keeps at least one measure",
+        EditError::RepeatMeasure => "a measure with a repeat or an ending cannot be removed",
         EditError::ClipTooLong => "there are not enough measures left for what was copied",
         _ => return error.to_string(),
     };
@@ -372,6 +374,40 @@ impl Document {
     /// See [`Editor::set_chord_symbol`].
     pub fn set_chord_symbol(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
         self.editor.set_chord_symbol(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_text_above`].
+    pub fn set_text_above(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
+        self.editor.set_text_above(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_tempo`].
+    pub fn set_tempo(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
+        self.editor.set_tempo(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// The words over the note, or nothing.
+    pub fn text_above(&self, note: NoteRef) -> String {
+        self.editor.text_above(note)
+    }
+
+    /// The tempo mark at the note as it would be typed, or nothing.
+    pub fn tempo(&self, note: NoteRef) -> String {
+        self.editor.tempo(note)
+    }
+
+    /// See [`Editor::insert_measure`].
+    pub fn insert_measure(&mut self, measure: usize) -> Result<(), Error> {
+        self.editor.insert_measure(measure)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::delete_measure`].
+    pub fn delete_measure(&mut self, measure: usize) -> Result<(), Error> {
+        self.editor.delete_measure(measure)?;
         self.laid_out_again()
     }
 
