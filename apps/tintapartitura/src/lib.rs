@@ -565,6 +565,12 @@ impl Document {
         self.laid_out_again()
     }
 
+    /// See [`Editor::toggle_break`].
+    pub fn toggle_break(&mut self, measure: usize, page: bool) -> Result<(), Error> {
+        self.editor.toggle_break(measure, page)?;
+        self.laid_out_again()
+    }
+
     /// See [`Editor::copy_measures`].
     pub fn copy_measures(&self, part: usize, first: usize, last: usize) -> Result<Clip, Error> {
         Ok(self.editor.copy_measures(part, first, last)?)
