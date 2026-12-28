@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, toggle_break, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_key, \
+write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, toggle_break, toggle_double_bar, toggle_sign, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -298,6 +298,17 @@ impl Partitura {
         let at = note_at(args)?;
         let page = args.get("page").and_then(Value::as_bool).unwrap_or(false);
         Ok(self.edit(at, |d| d.toggle_break(at.measure, page))?.1)
+    }
+
+    fn toggle_double_bar(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        Ok(self.edit(at, |d| d.toggle_double_bar(at.measure))?.1)
+    }
+
+    fn toggle_sign(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let coda = args.get("coda").and_then(Value::as_bool).ok_or("`coda` is true or false")?;
+        Ok(self.edit(at, |d| d.toggle_sign(at.measure, coda))?.1)
     }
 
     fn toggle_ending(&mut self, args: &Value) -> Result<Value, String> {
@@ -944,6 +955,23 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "toggle_double_bar",
+                "Put or take a double bar line",
+                "Ends the measure of the note with a double bar line in every part, or takes it away.",
+                object(note_props(json!({})), &["part", "measure", "note"]),
+                Effect::Edits,
+            ),
+            tool(
+                "toggle_sign",
+                "Put or take a segno or coda",
+                "Puts a segno (coda false) or a coda over the measure of the note, or takes it away. Words such as D.S. al Coda or Fine go in with set_text.",
+                object(
+                    note_props(json!({"coda": {"type": "boolean"}})),
+                    &["part", "measure", "note", "coda"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "toggle_ending",
                 "Put or take a first or second ending",
                 "Puts ending `number` over the measures from the note's to `last`, in every part; where one of that number starts, takes it away. A first ending gets its repeat sign.",
@@ -1187,6 +1215,8 @@ impl Tools for Partitura {
             "toggle_hairpin" => self.toggle_hairpin(args),
             "toggle_repeat" => self.toggle_repeat(args),
             "toggle_break" => self.toggle_break(args),
+            "toggle_double_bar" => self.toggle_double_bar(args),
+            "toggle_sign" => self.toggle_sign(args),
             "toggle_ending" => self.toggle_ending(args),
             "set_rehearsal" => self.set_rehearsal(args),
             "copy_measures" => self.copy_measures(args),

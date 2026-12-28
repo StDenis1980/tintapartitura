@@ -51,6 +51,7 @@ comes with the window's control channel.
 | `copy_measures` | Puts the music of other measures in place of these |
 | `toggle_hairpin`, `toggle_repeat` | Puts or takes a crescendo or diminuendo; the start or end of a repeat |
 | `toggle_break` | Makes a measure start a new line or page, or takes that away |
+| `toggle_double_bar`, `toggle_sign` | Puts or takes a double bar line; a segno or coda |
 | `toggle_ending`, `set_rehearsal` | A first or second ending over measures; a boxed rehearsal mark |
 | `set_dynamic`, `set_lyric`, `set_chord_symbol` | A dynamic mark, a lyric syllable, a chord symbol such as `F#m7` |
 | `set_key`, `set_meter` | Key (sharps or flats) and meter from a measure on |

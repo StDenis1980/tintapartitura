@@ -451,6 +451,15 @@ impl Viewer {
                     self.edited(result);
                 }
             }
+            "measure.double_bar" | "measure.segno" | "measure.coda" => {
+                if let Some(note) = self.selected {
+                    let result = self.document.as_mut().map(|d| match command {
+                        "measure.double_bar" => d.toggle_double_bar(note.measure),
+                        _ => d.toggle_sign(note.measure, command == "measure.coda"),
+                    });
+                    self.edited(result);
+                }
+            }
             "measure.system_break" | "measure.page_break" => {
                 if let Some(note) = self.selected {
                     let page = command == "measure.page_break";

@@ -571,6 +571,18 @@ impl Document {
         self.laid_out_again()
     }
 
+    /// See [`Editor::toggle_double_bar`].
+    pub fn toggle_double_bar(&mut self, measure: usize) -> Result<(), Error> {
+        self.editor.toggle_double_bar(measure)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_sign`].
+    pub fn toggle_sign(&mut self, measure: usize, coda: bool) -> Result<(), Error> {
+        self.editor.toggle_sign(measure, coda)?;
+        self.laid_out_again()
+    }
+
     /// See [`Editor::copy_measures`].
     pub fn copy_measures(&self, part: usize, first: usize, last: usize) -> Result<Clip, Error> {
         Ok(self.editor.copy_measures(part, first, last)?)

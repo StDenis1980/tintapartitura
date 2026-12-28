@@ -61,6 +61,9 @@ enum Change {
     Repeat(bool),
     /// Whether it is a page break.
     Break(bool),
+    DoubleBar,
+    /// Whether it is a coda.
+    Sign(bool),
     /// Which ending, and the last measure it covers, counted from 0.
     Ending(u8, Option<usize>),
     Rehearsal(String),
@@ -122,6 +125,10 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "page" => true,
             _ => return None,
         })
+    } else if kind == "double-bar" {
+        Change::DoubleBar
+    } else if kind == "segno" || kind == "coda" {
+        Change::Sign(kind == "coda")
     } else if kind == "paste" {
         // The measures to copy here, in the same part, counted from 1: one, or first-last.
         let text = fields.next()?;
@@ -272,6 +279,8 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Hairpin(crescendo) => document.toggle_hairpin(note, crescendo),
                     Change::Repeat(forward) => document.toggle_repeat(note.measure, forward),
                     Change::Break(page) => document.toggle_break(note.measure, page),
+                    Change::DoubleBar => document.toggle_double_bar(note.measure),
+                    Change::Sign(coda) => document.toggle_sign(note.measure, coda),
                     Change::Mark(mark) => document.toggle_mark(note, &mark),
                     Change::Ending(number, last) => document.toggle_ending(note.measure, last.unwrap_or(note.measure), number),
                     Change::Rehearsal(text) => document.set_rehearsal(note.measure, &text),
@@ -316,7 +325,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, break:line|page, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

@@ -102,6 +102,9 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("measure.ending_1", None, Some("First ending")),
             Item("measure.ending_2", None, Some("Second ending")),
             Item("measure.rehearsal", None, Some("Rehearsal mark")),
+            Item("measure.double_bar", None, Some("Double bar")),
+            Item("measure.segno", None, Some("Segno")),
+            Item("measure.coda", None, Some("Coda")),
             Item("measure.system_break", None, Some("New line")),
             Item("measure.page_break", None, Some("New page")),
             DIVIDER,
@@ -197,7 +200,10 @@ impl Viewer {
             | "measure.repeat_end"
             | "measure.ending_1"
             | "measure.ending_2"
-            | "measure.rehearsal" => note.is_some(),
+            | "measure.rehearsal"
+            | "measure.double_bar"
+            | "measure.segno"
+            | "measure.coda" => note.is_some(),
             // The first measure begins a line and a page as it is.
             "measure.system_break" | "measure.page_break" => note.is_some_and(|_| self.selected.is_some_and(|n| n.measure > 0)),
             _ if command.starts_with("note.mark_") => note.is_some_and(|n| !n.rest),
