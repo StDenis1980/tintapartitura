@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, toggle_break, toggle_double_bar, toggle_sign, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_key, \
+write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, toggle_break, toggle_double_bar, toggle_sign, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_page, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -427,6 +427,23 @@ impl Partitura {
             note: 0,
         };
         Ok(self.edit(at, |d| d.set_pickup(beats))?.1)
+    }
+
+    fn set_page(&mut self, args: &Value) -> Result<Value, String> {
+        let paper = match args.get("paper").and_then(Value::as_str) {
+            Some(name) => Some(tintapartitura::PAPERS.iter().position(|p| p.0 == name).ok_or("no such paper")?),
+            None => None,
+        };
+        let staff = args.get("staff_mm").and_then(Value::as_f64).map(|mm| mm as f32);
+        if paper.is_none() && staff.is_none() {
+            return Err("give a `paper`, a `staff_mm` or both".into());
+        }
+        let at = NoteRef {
+            part: 0,
+            measure: 0,
+            note: 0,
+        };
+        Ok(self.edit(at, |d| d.set_page(paper, staff))?.1)
     }
 
     fn set_score_info(&mut self, args: &Value) -> Result<Value, String> {
@@ -1095,6 +1112,16 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "set_page",
+                "Set paper and staff size",
+                "Lays the score out for another paper, staff height in millimetres (usually 5 to 8), or both.",
+                object(
+                    json!({"paper": {"type": "string", "enum": ["a4", "a4-landscape", "letter", "letter-landscape", "a3", "b4"]}, "staff_mm": {"type": "number", "minimum": 4, "maximum": 10}}),
+                    &[],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "transpose",
                 "Transpose the score",
                 "Moves every part, key and chord symbol up (or down, negative) by `semitones`; with `part`, that part alone.",
@@ -1230,6 +1257,7 @@ impl Tools for Partitura {
             "set_pickup" => self.set_pickup(args),
             "transpose" => self.transpose(args),
             "set_score_info" => self.set_score_info(args),
+            "set_page" => self.set_page(args),
             "delete_measure" => self.change_measure(args, false),
             "set_key" => self.set_key(args),
             "set_meter" => self.set_meter(args),

@@ -124,6 +124,20 @@ fn lay_out(editor: &Editor) -> Result<(Options, Vec<Page>), Error> {
     Ok((options, pages))
 }
 
+/// The papers a score can be laid out for: a name for the command line, the English name, and
+/// width and height in millimetres.
+pub const PAPERS: [(&str, &str, f32, f32); 6] = [
+    ("a4", "A4", 210.0, 297.0),
+    ("a4-landscape", "A4 landscape", 297.0, 210.0),
+    ("letter", "Letter", 215.9, 279.4),
+    ("letter-landscape", "Letter landscape", 279.4, 215.9),
+    ("a3", "A3", 297.0, 420.0),
+    ("b4", "B4", 250.0, 353.0),
+];
+
+/// The staff heights offered, in millimetres.
+pub const STAFF_MM: std::ops::RangeInclusive<f32> = 4.0..=10.0;
+
 /// The names of [`craft_notation::CLEFS`], in English.
 pub const CLEF_NAMES: [&str; 4] = ["Treble clef", "Bass clef", "Alto clef", "Tenor clef"];
 
@@ -411,6 +425,27 @@ impl Document {
         let staff = self.event_of(note).map_or(1, |(_, event)| event.staff);
         let (sign, line) = *CLEFS.get(clef).ok_or(Error::Edit(EditError::Unwritable))?;
         self.editor.set_clef(note.part, note.measure, staff, sign, line)?;
+        self.laid_out_again()
+    }
+
+    /// The paper, as its place in [`PAPERS`] if it is one of them, and the staff height in
+    /// millimetres.
+    pub fn page_setup(&self) -> (Option<usize>, f32) {
+        let space = self.options.space_mm;
+        let (width, height) = (self.options.width * space, self.options.height * space);
+        let paper = PAPERS.iter().position(|p| (p.2 - width).abs() < 2.0 && (p.3 - height).abs() < 2.0);
+        (paper, space * 4.0)
+    }
+
+    /// Lays the score out for another paper (a place in [`PAPERS`]) and staff height; what is
+    /// not given stays. The margins keep their width.
+    pub fn set_page(&mut self, paper: Option<usize>, staff: Option<f32>) -> Result<(), Error> {
+        let space = self.options.space_mm;
+        let (width, height) = paper
+            .and_then(|i| PAPERS.get(i))
+            .map_or((self.options.width * space, self.options.height * space), |p| (p.2, p.3));
+        let margin = self.options.margin * space;
+        self.editor.set_page(width, height, margin, staff.unwrap_or(space * 4.0))?;
         self.laid_out_again()
     }
 

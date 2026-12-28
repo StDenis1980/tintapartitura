@@ -17,7 +17,7 @@ use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
-use tintapartitura::{Document, Fonts};
+use tintapartitura::{Document, Fonts, PAPERS, STAFF_MM};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
@@ -78,6 +78,8 @@ pub struct Viewer {
     /// Why the last file did not open, until the person closes the dialog that says it.
     failed: Option<String>,
     printing: Option<PrintDialog>,
+    /// The paper and staff height being chosen.
+    paging: Option<(Option<usize>, f32)>,
     keeper: Keeper,
     /// Copies of unsaved work an earlier run left, waiting to be asked about.
     left: Vec<recovery::Copy>,
@@ -209,6 +211,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 exporting_part: None,
                 failed: None,
                 printing: None,
+                paging: None,
                 keeper: Keeper::default(),
                 left: Vec::new(),
                 sent: None,
@@ -305,6 +308,7 @@ impl Viewer {
         match command {
             "file.new" => self.new_score = Some(NewScoreDialog::default()),
             "score.transpose" => self.transposing = Some((2, None)),
+            "score.page" => self.paging = self.document.as_ref().map(Document::page_setup),
             "score.info" => {
                 self.info = self
                     .document
@@ -786,6 +790,50 @@ impl Viewer {
             }
         } else if cancel || response.should_close() {
             self.info = None;
+        }
+    }
+
+    fn page_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some((paper, staff)) = &mut self.paging else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("page setup")).show(ctx, |ui| {
+            ui.set_width(360.0);
+            ui.heading(tr(lang, "Page setup"));
+            egui::Grid::new("page setup fields")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    let label = ui.label(tr(lang, "Paper"));
+                    let name = |i: Option<usize>| tr(lang, i.and_then(|i| PAPERS.get(i)).map_or("As in the file", |p| p.1));
+                    egui::ComboBox::from_id_salt("paper")
+                        .selected_text(name(*paper))
+                        .show_ui(ui, |ui| {
+                            for i in 0..PAPERS.len() {
+                                ui.selectable_value(paper, Some(i), name(Some(i)));
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id);
+                    ui.end_row();
+                    let label = ui.label(tr(lang, "Staff height, mm"));
+                    ui.add(egui::DragValue::new(staff).range(STAFF_MM).speed(0.05).fixed_decimals(1))
+                        .labelled_by(label.id);
+                    ui.end_row();
+                });
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            if let Some((paper, staff)) = self.paging.take() {
+                let result = self.document.as_mut().map(|d| d.set_page(paper, Some(staff)));
+                self.edited(result);
+            }
+        } else if cancel || response.should_close() {
+            self.paging = None;
         }
     }
 
@@ -1639,6 +1687,7 @@ impl eframe::App for Viewer {
         self.feedback.show(ui.ctx(), code);
         self.print_dialog(ui.ctx());
         self.info_dialog(ui.ctx());
+        self.page_dialog(ui.ctx());
         self.transpose_dialog(ui.ctx());
         self.export_part_dialog(ui.ctx());
         self.failure_dialog(ui.ctx());

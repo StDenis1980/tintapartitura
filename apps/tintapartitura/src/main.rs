@@ -51,6 +51,10 @@ enum Change {
     Transpose(i8),
     TransposePart(i8),
     Title(String),
+    /// A place in `PAPERS`.
+    Paper(usize),
+    /// The staff height in millimetres.
+    Staff(f32),
     Composer(String),
     Pickup(u8),
     Clef(usize),
@@ -171,6 +175,8 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "transpose" => Change::Transpose(value.parse().ok()?),
             "transpose-part" => Change::TransposePart(value.parse().ok()?),
             "title" => Change::Title(value.to_owned()),
+            "paper" => Change::Paper(tintapartitura::PAPERS.iter().position(|p| p.0 == value)?),
+            "staff-size" => Change::Staff(value.parse().ok()?),
             "composer" => Change::Composer(value.to_owned()),
             "pickup" => Change::Pickup(value.parse().ok()?),
             "clef" => Change::Clef(["treble", "bass", "alto", "tenor"].iter().position(|c| *c == value)?),
@@ -264,6 +270,8 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Transpose(semitones) => document.transpose(semitones, None),
                     Change::TransposePart(semitones) => document.transpose(semitones, Some(note.part)),
                     Change::Title(text) => document.set_title(&text),
+                    Change::Paper(paper) => document.set_page(Some(paper), None),
+                    Change::Staff(mm) => document.set_page(None, Some(mm)),
                     Change::Composer(text) => document.set_composer(&text),
                     Change::Pickup(beats) => document.set_pickup(beats),
                     Change::Clef(clef) => document.set_clef(note, clef),
@@ -325,7 +333,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";
