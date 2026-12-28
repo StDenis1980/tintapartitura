@@ -68,6 +68,8 @@ pub struct Viewer {
     pub tab: Tab,
     pub search: Option<Search>,
     new_score: Option<NewScoreDialog>,
+    /// The title and composer being changed.
+    info: Option<(String, String)>,
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
     pub sent: Option<mpsc::Receiver<Result<(), String>>>,
@@ -169,6 +171,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 tab: Tab::Home,
                 search: None,
                 new_score: None,
+                info: None,
                 printing: None,
                 sent: None,
             };
@@ -260,6 +263,12 @@ impl Viewer {
     pub fn run(&mut self, ctx: &egui::Context, command: &str) {
         match command {
             "file.new" => self.new_score = Some(NewScoreDialog::default()),
+            "score.info" => {
+                self.info = self
+                    .document
+                    .as_ref()
+                    .map(|d| (d.score().title.clone(), d.score().composer.clone()))
+            }
             "file.open" => self.choose_and_open(),
             "measure.insert" | "measure.delete" => {
                 if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
@@ -530,6 +539,42 @@ impl Viewer {
         self.select(first);
         self.reveal = true;
         self.redraw();
+    }
+
+    fn info_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some((title, composer)) = &mut self.info else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("title and composer")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(tr(lang, "Title and composer"));
+            egui::Grid::new("title and composer fields")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    for (label, text) in [(tr(lang, "Title"), title), (tr(lang, "Composer"), composer)] {
+                        let label = ui.label(label);
+                        ui.add(egui::TextEdit::singleline(text).desired_width(280.0)).labelled_by(label.id);
+                        ui.end_row();
+                    }
+                });
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            if let Some((title, composer)) = self.info.take() {
+                let result = self
+                    .document
+                    .as_mut()
+                    .map(|d| d.set_title(&title).and_then(|()| d.set_composer(&composer)));
+                self.edited(result);
+            }
+        } else if cancel || response.should_close() {
+            self.info = None;
+        }
     }
 
     fn new_score_dialog(&mut self, ctx: &egui::Context) {
@@ -1102,6 +1147,7 @@ impl Viewer {
             || self.shortcuts.is_some()
             || self.search.is_some()
             || self.new_score.is_some()
+            || self.info.is_some()
             || self.asking.is_some()
             || self.words.is_some()
             // An open list or menu takes the arrows.
@@ -1311,6 +1357,7 @@ impl eframe::App for Viewer {
         }
         self.feedback.show(ui.ctx(), code);
         self.print_dialog(ui.ctx());
+        self.info_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());

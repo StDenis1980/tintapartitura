@@ -6,6 +6,7 @@ use eframe::egui;
 
 use crate::new_score::key_label;
 use crate::window::{LENGTHS, Viewer};
+use tintapartitura::CLEF_NAMES;
 use tintapartitura::text::{fill, tr};
 
 /// The measures on one line of the map.
@@ -121,6 +122,9 @@ impl Viewer {
         let (meter, fifths) = document.signature_at(note.part, note.measure);
         let mut command = None;
         let (mut key, mut new_meter) = (None, None);
+        let (mut clef, mut pickup) = (None, None);
+        let now_clef = document.clef_of(note);
+        let meter_now = meter.clone();
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             heading(ui, if name.rest { tr(lang, "Rest") } else { tr(lang, "Note") });
             if !name.rest {
@@ -214,9 +218,52 @@ impl Viewer {
                     }
                 }
             });
+            if let Some(now) = now_clef {
+                heading(ui, tr(lang, "Clef"));
+                let name = |i: usize| tr(lang, CLEF_NAMES.get(i).copied().unwrap_or_default());
+                egui::ComboBox::from_id_salt("clef").selected_text(name(now)).show_ui(ui, |ui| {
+                    for choice in 0..CLEF_NAMES.len() {
+                        if ui.selectable_label(choice == now, name(choice)).clicked() && choice != now {
+                            clef = Some(choice);
+                        }
+                    }
+                });
+            }
+            // Only the first measure can be a pickup.
+            if note.measure == 0
+                && let Some((beats, _)) = &meter_now
+            {
+                heading(ui, tr(lang, "Pickup measure"));
+                let count: u32 = beats.iter().sum();
+                egui::ComboBox::from_id_salt("pickup")
+                    .selected_text(tr(lang, "Beats…"))
+                    .show_ui(ui, |ui| {
+                        for choice in 0..count.min(32) {
+                            let text = if choice == 0 {
+                                tr(lang, "No pickup").to_owned()
+                            } else {
+                                choice.to_string()
+                            };
+                            if ui.selectable_label(false, text).clicked() {
+                                pickup = u8::try_from(choice).ok();
+                            }
+                        }
+                    });
+            }
         });
         if let Some(command) = command {
             self.run(ui.ctx(), command);
+        }
+        if let Some(clef) = clef {
+            let result = self.document.as_mut().map(|d| d.set_clef(note, clef));
+            self.edited(result);
+        }
+        if let Some(beats) = pickup {
+            let result = self.document.as_mut().map(|d| d.set_pickup(beats));
+            if self.edited(result) {
+                let here = self.document.as_ref().and_then(|d| d.first_in(note.part, 0));
+                self.select(here);
+            }
         }
         if let Some(fifths) = key {
             let result = self.document.as_mut().map(|d| d.set_key(note, fifths));

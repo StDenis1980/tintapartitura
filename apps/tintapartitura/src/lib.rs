@@ -5,6 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
+use craft_notation::CLEFS;
 use craft_notation::{ChangeKind, Clip, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
@@ -122,6 +123,9 @@ fn lay_out(editor: &Editor) -> Result<(Options, Vec<Page>), Error> {
     Ok((options, pages))
 }
 
+/// The names of [`craft_notation::CLEFS`], in English.
+pub const CLEF_NAMES: [&str; 4] = ["Treble clef", "Bass clef", "Alto clef", "Tenor clef"];
+
 /// An error as the person reads it: why an edit was refused is said in `lang`.
 pub fn describe(lang: Lang, error: &Error) -> String {
     let Error::Edit(edit) = error else { return error.to_string() };
@@ -147,6 +151,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::UnknownChord => "that is not a chord symbol this program knows",
         EditError::ClipMeter => "what was copied has another time signature",
         EditError::ClipStaves => "what was copied has another number of staves",
+        EditError::Pickup => "a pickup is made of an empty first measure, shorter than the meter",
         EditError::OnlyMeasure => "a score keeps at least one measure",
         EditError::RepeatMeasure => "a measure with a repeat or an ending cannot be removed",
         EditError::ClipTooLong => "there are not enough measures left for what was copied",
@@ -374,6 +379,37 @@ impl Document {
     /// See [`Editor::set_chord_symbol`].
     pub fn set_chord_symbol(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
         self.editor.set_chord_symbol(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_pickup`].
+    pub fn set_pickup(&mut self, beats: u8) -> Result<(), Error> {
+        self.editor.set_pickup(beats)?;
+        self.laid_out_again()
+    }
+
+    /// The clef of the note's staff at its measure, as an index into [`CLEF_NAMES`].
+    pub fn clef_of(&self, note: NoteRef) -> Option<usize> {
+        let (_, event) = self.event_of(note)?;
+        let (sign, line) = self.editor.clef(note.part, note.measure, event.staff)?;
+        CLEFS.iter().position(|c| *c == (sign.as_str(), line))
+    }
+
+    /// Puts the clef `CLEFS[clef]` on the note's staff from its measure on.
+    pub fn set_clef(&mut self, note: NoteRef, clef: usize) -> Result<(), Error> {
+        let staff = self.event_of(note).map_or(1, |(_, event)| event.staff);
+        let (sign, line) = *CLEFS.get(clef).ok_or(Error::Edit(EditError::Unwritable))?;
+        self.editor.set_clef(note.part, note.measure, staff, sign, line)?;
+        self.laid_out_again()
+    }
+
+    pub fn set_title(&mut self, title: &str) -> Result<(), Error> {
+        self.editor.set_title(title)?;
+        self.laid_out_again()
+    }
+
+    pub fn set_composer(&mut self, composer: &str) -> Result<(), Error> {
+        self.editor.set_composer(composer)?;
         self.laid_out_again()
     }
 

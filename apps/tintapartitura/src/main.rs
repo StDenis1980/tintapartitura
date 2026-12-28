@@ -48,6 +48,10 @@ enum Change {
     Unslur,
     Text(String),
     Tempo(String),
+    Title(String),
+    Composer(String),
+    Pickup(u8),
+    Clef(usize),
     InsertMeasure,
     DeleteMeasure,
     Paste(usize, usize),
@@ -139,6 +143,10 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "chordsym" => Change::ChordSymbol(value.to_owned()),
             "text" => Change::Text(value.to_owned()),
             "tempo" => Change::Tempo(value.to_owned()),
+            "title" => Change::Title(value.to_owned()),
+            "composer" => Change::Composer(value.to_owned()),
+            "pickup" => Change::Pickup(value.parse().ok()?),
+            "clef" => Change::Clef(["treble", "bass", "alto", "tenor"].iter().position(|c| *c == value)?),
             "length" => {
                 let plain = value.trim_end_matches('.');
                 let length = match plain {
@@ -226,6 +234,10 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::ChordSymbol(text) => document.set_chord_symbol(note, &text),
                     Change::Text(text) => document.set_text_above(note, &text),
                     Change::Tempo(text) => document.set_tempo(note, &text),
+                    Change::Title(text) => document.set_title(&text),
+                    Change::Composer(text) => document.set_composer(&text),
+                    Change::Pickup(beats) => document.set_pickup(beats),
+                    Change::Clef(clef) => document.set_clef(note, clef),
                     Change::InsertMeasure => document.insert_measure(note.measure),
                     Change::DeleteMeasure => document.delete_measure(note.measure),
                     Change::Rest => document.write_rest(note, None),
@@ -279,7 +291,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, title:TEXT, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

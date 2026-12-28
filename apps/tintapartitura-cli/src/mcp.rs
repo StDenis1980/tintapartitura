@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_key, \
+write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, set_score_info, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -371,6 +371,52 @@ impl Partitura {
                 } else {
                     d.delete_measure(measure)
                 }
+            })?
+            .1)
+    }
+
+    fn set_clef(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let name = args.get("clef").and_then(Value::as_str).unwrap_or_default();
+        let clef = ["treble", "bass", "alto", "tenor"]
+            .iter()
+            .position(|c| *c == name)
+            .ok_or("`clef` is treble, bass, alto or tenor")?;
+        Ok(self.edit(at, |d| d.set_clef(at, clef))?.1)
+    }
+
+    fn set_pickup(&mut self, args: &Value) -> Result<Value, String> {
+        let beats = int(args, "beats")
+            .and_then(|n| u8::try_from(n).ok())
+            .ok_or("`beats` is a whole number; 0 makes a full measure")?;
+        let at = NoteRef {
+            part: 0,
+            measure: 0,
+            note: 0,
+        };
+        Ok(self.edit(at, |d| d.set_pickup(beats))?.1)
+    }
+
+    fn set_score_info(&mut self, args: &Value) -> Result<Value, String> {
+        let title = args.get("title").and_then(Value::as_str);
+        let composer = args.get("composer").and_then(Value::as_str);
+        if title.is_none() && composer.is_none() {
+            return Err("give a `title`, a `composer` or both".into());
+        }
+        for text in [title, composer].into_iter().flatten() {
+            short(text, MAX_SYLLABLE, "title and composer")?;
+        }
+        let at = NoteRef {
+            part: 0,
+            measure: 0,
+            note: 0,
+        };
+        Ok(self
+            .edit(at, |d| {
+                if let Some(title) = title {
+                    d.set_title(title)?;
+                }
+                composer.map_or(Ok(()), |composer| d.set_composer(composer))
             })?
             .1)
     }
@@ -930,6 +976,33 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "set_clef",
+                "Change the clef",
+                "Puts a treble, bass, alto or tenor clef on the note's staff from its measure on; notes keep their pitches.",
+                object(
+                    note_props(json!({"clef": {"type": "string", "enum": ["treble", "bass", "alto", "tenor"]}})),
+                    &["part", "measure", "note", "clef"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
+                "set_pickup",
+                "Make a pickup measure",
+                "Makes the empty first measure `beats` beats long; 0 makes it full again.",
+                object(json!({"beats": {"type": "integer", "minimum": 0, "maximum": 31}}), &["beats"]),
+                Effect::Edits,
+            ),
+            tool(
+                "set_score_info",
+                "Set title and composer",
+                "Gives the score another title, composer or both.",
+                object(
+                    json!({"title": {"type": "string", "maxLength": MAX_SYLLABLE}, "composer": {"type": "string", "maxLength": MAX_SYLLABLE}}),
+                    &[],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "set_key",
                 "Change the key",
                 "Changes the key from a measure on, as the part reads it (sharps positive, flats negative); every part gets the same key. Notes keep their pitches.",
@@ -1046,6 +1119,9 @@ impl Tools for Partitura {
             "set_text" => self.set_above(args, false),
             "set_tempo" => self.set_above(args, true),
             "insert_measure" => self.change_measure(args, true),
+            "set_clef" => self.set_clef(args),
+            "set_pickup" => self.set_pickup(args),
+            "set_score_info" => self.set_score_info(args),
             "delete_measure" => self.change_measure(args, false),
             "set_key" => self.set_key(args),
             "set_meter" => self.set_meter(args),
