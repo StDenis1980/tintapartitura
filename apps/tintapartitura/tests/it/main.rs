@@ -12,7 +12,7 @@ fn a_score_is_drawn_and_written_to_pdf() {
     let large = document.draw(0, 2.0, &fonts).unwrap();
     assert!(large.width > small.width);
     assert!(small.rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 128), "the page is blank");
-    assert!(document.pdf(&fonts).unwrap().starts_with(b"%PDF"));
+    assert!(document.pdf(&fonts, None).unwrap().starts_with(b"%PDF"));
 }
 
 #[test]

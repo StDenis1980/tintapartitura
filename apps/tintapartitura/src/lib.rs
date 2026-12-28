@@ -893,8 +893,9 @@ impl Document {
         })
     }
 
-    /// Sends the pages to a printer of the system; `None` is the default one.
-    pub fn print(&self, fonts: &Fonts, printer: Option<String>, copies: u32) -> Result<(), Error> {
+    /// Sends the pages to a printer of the system; `None` is the default one. With `part`,
+    /// that part's own pages.
+    pub fn print(&self, fonts: &Fonts, printer: Option<String>, copies: u32, part: Option<usize>) -> Result<(), Error> {
         let job = craft_print::Job {
             printer,
             copies,
@@ -902,15 +903,25 @@ impl Document {
             title: self.title.clone(),
             ..Default::default()
         };
-        craft_print::submit(&self.pdf(fonts)?, &job)?;
+        craft_print::submit(&self.pdf(fonts, part)?, &job)?;
         Ok(())
     }
 
-    pub fn pdf(&self, fonts: &Fonts) -> Result<Vec<u8>, Error> {
+    /// The score as a PDF, or the part `part` alone, laid out for its player.
+    pub fn pdf(&self, fonts: &Fonts, part: Option<usize>) -> Result<Vec<u8>, Error> {
+        let alone = match part {
+            Some(part) => {
+                let score = self.score().single_part(part).ok_or(EditError::NoNote)?;
+                let options = Options::for_score(&score);
+                Some((craft_engrave::engrave(&score, &options)?, options))
+            }
+            None => None,
+        };
+        let (pages, options) = alone.as_ref().map_or((&self.pages, &self.options), |(p, o)| (p, o));
         let text: Vec<&[u8]> = fonts.text.iter().map(Vec::as_slice).collect();
         Ok(craft_engrave::to_pdf(
-            &self.pages,
-            &self.options,
+            pages,
+            options,
             PdfFonts {
                 music: MUSIC_FONT,
                 text: &text,

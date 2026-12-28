@@ -46,6 +46,7 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("score.info", None, Some("Title and composer…")),
             Item("score.transpose", None, Some("Transpose…")),
             Item("file.save_pdf", None, Some("Save as PDF…")),
+            Item("file.save_part_pdf", None, Some("Save a part as PDF…")),
             Item("file.print", None, Some("Print…")),
             DIVIDER,
             Item("app.export_settings", None, Some("Export Settings…")),
@@ -172,7 +173,8 @@ impl Viewer {
             "edit.copy" => note.is_some(),
             "edit.paste" => note.is_some() && self.clip.is_some(),
             "file.save" => open.is_some_and(|d| d.is_modified()),
-            "score.info" | "score.transpose" | "file.save_as" | "file.save_pdf" | "measure.add" | "measure.remove" => open.is_some(),
+            "score.info" | "score.transpose" | "file.save_as" | "file.save_pdf" | "file.save_part_pdf" | "measure.add"
+            | "measure.remove" => open.is_some(),
             "app.error_reports" => crate::tinta_report::available(),
             "app.forget_reports" => !self.store.get().reports.install_id.is_empty(),
             "note.first" => open.is_some(),

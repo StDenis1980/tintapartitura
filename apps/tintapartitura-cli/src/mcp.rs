@@ -572,7 +572,8 @@ impl Partitura {
             .roots
             .new_target(args.get("path").and_then(Value::as_str).unwrap_or_default())?;
         let fonts = self.fonts()?;
-        let pdf = self.document()?.pdf(&fonts).map_err(|e| e.to_string())?;
+        let part = args.get("part").map(|_| place(args, "part")).transpose()?;
+        let pdf = self.document()?.pdf(&fonts, part).map_err(|e| e.to_string())?;
         write_new(&target, &pdf)?;
         Ok(json!({"saved": shown(&target), "bytes": pdf.len()}))
     }
@@ -1094,9 +1095,9 @@ impl Tools for Partitura {
             tool(
                 "export_pdf",
                 "Write a PDF",
-                "Writes the whole score as a PDF to a new file in a folder this server may write to. Never replaces a file.",
+                "Writes the whole score, or one `part` laid out for its player, as a PDF to a new file in a folder this server may write to. Never replaces a file.",
                 object(
-                    json!({"path": string("The new file: absolute, or relative to the first write folder.")}),
+                    json!({"path": string("The new file: absolute, or relative to the first write folder."), "part": {"type": "integer", "minimum": 1}}),
                     &["path"],
                 ),
                 Effect::Files,

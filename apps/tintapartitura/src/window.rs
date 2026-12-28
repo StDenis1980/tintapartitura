@@ -72,6 +72,8 @@ pub struct Viewer {
     info: Option<(String, String)>,
     /// The semitones the score is about to be moved by.
     transposing: Option<(i8, Option<usize>)>,
+    /// The part the "Save a part" dialog has chosen, while it is open.
+    exporting_part: Option<Option<usize>>,
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
     pub sent: Option<mpsc::Receiver<Result<(), String>>>,
@@ -110,10 +112,33 @@ fn draw_ghost(painter: &egui::Painter, middle: egui::Pos2, space: f32, colour: e
     }
 }
 
+/// The list of parts in a dialog, with "All parts" first when `all` may be chosen.
+fn part_choice(ui: &mut egui::Ui, lang: craft_i18n::Lang, id: &str, names: &[String], part: &mut Option<usize>, all: bool) {
+    ui.horizontal(|ui| {
+        let label = ui.label(tr(lang, "Part"));
+        let shown = part
+            .and_then(|i| names.get(i))
+            .map_or_else(|| tr(lang, "All parts").to_owned(), Clone::clone);
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                if all {
+                    ui.selectable_value(part, None, tr(lang, "All parts"));
+                }
+                for (i, name) in names.iter().enumerate() {
+                    ui.selectable_value(part, Some(i), name);
+                }
+            })
+            .response
+            .labelled_by(label.id);
+    });
+}
+
 struct PrintDialog {
     printers: Vec<craft_print::Printer>,
     chosen: Option<String>,
     copies: u32,
+    part: Option<usize>,
 }
 
 /// What "Share Tinta Office" copies. Nothing is sent: `ref=app` only lets the website tell a
@@ -175,6 +200,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 new_score: None,
                 info: None,
                 transposing: None,
+                exporting_part: None,
                 printing: None,
                 sent: None,
             };
@@ -366,7 +392,8 @@ impl Viewer {
             "note.triplet" => self.triplet(),
             "note.dot" => self.dot(),
             "note.delete" => self.delete(),
-            "file.save_pdf" => self.export(),
+            "file.save_pdf" => self.export(None),
+            "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
             "file.print" => self.show_print(),
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
             "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
@@ -547,33 +574,14 @@ impl Viewer {
 
     fn transpose_dialog(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
+        let names = self.part_names();
         let Some((semitones, part)) = &mut self.transposing else { return };
-        let names: Vec<String> = self
-            .document
-            .as_ref()
-            .map(|d| d.score().parts.iter().map(|p| p.name.clone()).collect())
-            .unwrap_or_default();
         let (mut done, mut cancel) = (false, false);
         let response = egui::Modal::new(egui::Id::unique("transpose")).show(ctx, |ui| {
             ui.set_width(340.0);
             ui.heading(tr(lang, "Transpose"));
             if names.len() > 1 {
-                ui.horizontal(|ui| {
-                    let label = ui.label(tr(lang, "Part"));
-                    let shown = part
-                        .and_then(|i| names.get(i))
-                        .map_or_else(|| tr(lang, "All parts").to_owned(), Clone::clone);
-                    egui::ComboBox::from_id_salt("transposed part")
-                        .selected_text(shown)
-                        .show_ui(ui, |ui| {
-                            ui.selectable_value(part, None, tr(lang, "All parts"));
-                            for (i, name) in names.iter().enumerate() {
-                                ui.selectable_value(part, Some(i), name);
-                            }
-                        })
-                        .response
-                        .labelled_by(label.id);
-                });
+                part_choice(ui, lang, "transposed part", &names, part, true);
             }
             ui.horizontal(|ui| {
                 let label = ui.label(tr(lang, "Semitones"));
@@ -989,16 +997,50 @@ impl Viewer {
         }
     }
 
-    fn export(&mut self) {
+    fn part_names(&self) -> Vec<String> {
+        self.document
+            .as_ref()
+            .map(|d| d.score().parts.iter().map(|p| p.name.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    fn export_part_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let names = self.part_names();
+        let Some(part) = &mut self.exporting_part else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("save a part")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(tr(lang, "Save a part as PDF"));
+            part_choice(ui, lang, "saved part", &names, part, false);
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            let part = self.exporting_part.take().flatten();
+            self.export(part);
+        } else if cancel || response.should_close() {
+            self.exporting_part = None;
+        }
+    }
+
+    fn export(&mut self, part: Option<usize>) {
+        let names = self.part_names();
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
             return;
         };
-        let name = format!("{}.pdf", document.title);
+        let name = match part.and_then(|i| names.get(i)) {
+            Some(part) => format!("{} - {part}.pdf", document.title),
+            None => format!("{}.pdf", document.title),
+        };
         crate::tinta_report::idle();
         let Some(path) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).set_file_name(name).save_file() else {
             return;
         };
-        let written = document.pdf(fonts).and_then(|bytes| Ok(std::fs::write(&path, bytes)?));
+        let written = document.pdf(fonts, part).and_then(|bytes| Ok(std::fs::write(&path, bytes)?));
         self.message = match written {
             Ok(()) => fill(self.lang, "Saved {path}", "path", &path.display().to_string()),
             Err(error) => error.to_string(),
@@ -1015,15 +1057,16 @@ impl Viewer {
             printers,
             chosen,
             copies: 1,
+            part: None,
         });
     }
 
     /// Sends the job from a thread of its own: a driver can take long to answer.
-    fn send(&mut self, ctx: &egui::Context, printer: Option<String>, copies: u32) {
+    fn send(&mut self, ctx: &egui::Context, printer: Option<String>, copies: u32, part: Option<usize>) {
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
             return;
         };
-        let pdf = match document.pdf(fonts) {
+        let pdf = match document.pdf(fonts, part) {
             Ok(pdf) => pdf,
             Err(error) => {
                 self.message = error.to_string();
@@ -1051,6 +1094,7 @@ impl Viewer {
 
     fn print_dialog(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
+        let names = self.part_names();
         let Some(dialog) = &mut self.printing else { return };
         let mut print = false;
         let mut close = false;
@@ -1071,6 +1115,9 @@ impl Viewer {
                     })
                     .response
                     .labelled_by(label.id);
+                if names.len() > 1 {
+                    part_choice(ui, lang, "printed part", &names, &mut dialog.part, true);
+                }
                 let label = ui.label(tr(lang, "Copies"));
                 ui.add(egui::DragValue::new(&mut dialog.copies).range(1..=999))
                     .labelled_by(label.id);
@@ -1083,9 +1130,9 @@ impl Viewer {
             });
         });
         if print {
-            let (printer, copies) = (dialog.chosen.clone(), dialog.copies);
+            let (printer, copies, part) = (dialog.chosen.clone(), dialog.copies, dialog.part);
             self.printing = None;
-            self.send(ctx, printer, copies);
+            self.send(ctx, printer, copies, part);
         } else if close || response.should_close() {
             self.printing = None;
         }
@@ -1204,6 +1251,7 @@ impl Viewer {
             || self.new_score.is_some()
             || self.info.is_some()
             || self.transposing.is_some()
+            || self.exporting_part.is_some()
             || self.asking.is_some()
             || self.words.is_some()
             // An open list or menu takes the arrows.
@@ -1415,6 +1463,7 @@ impl eframe::App for Viewer {
         self.print_dialog(ui.ctx());
         self.info_dialog(ui.ctx());
         self.transpose_dialog(ui.ctx());
+        self.export_part_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());

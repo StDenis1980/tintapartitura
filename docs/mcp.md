@@ -56,7 +56,7 @@ comes with the window's control channel.
 | `add_instrument`, `remove_instrument` | Add a part under the others; take a part out |
 | `undo`, `redo` | Take back or redo a change |
 | `render_page` | A PNG of a page as it is now |
-| `export_pdf` | The whole score as a PDF, to a new file |
+| `export_pdf` | A PDF of the whole score, or of one `part` |
 | `save_score` | MusicXML, to a new file or over the opened one with `overwrite` |
 
 Parts, measures, notes and pages count from 1. `note` counts the notes and rests of a measure in file

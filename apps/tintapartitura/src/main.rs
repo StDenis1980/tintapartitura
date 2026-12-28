@@ -30,9 +30,9 @@ use craft_i18n::Lang;
 use craft_notation::{INSTRUMENTS, NewScore, NoteRef, NoteValue, PitchChange, Step};
 use tintapartitura::{Document, Error, Fonts, settings, staff_names};
 
-fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
+fn export(score: &std::path::Path, out: &std::path::Path, part: Option<usize>) -> Result<(), Error> {
     let document = Document::open(score)?;
-    std::fs::write(out, document.pdf(&Fonts::load()?)?)?;
+    std::fs::write(out, document.pdf(&Fonts::load()?, part)?)?;
     for skipped in &document.skipped {
         eprintln!("not shown: {skipped}");
     }
@@ -40,7 +40,7 @@ fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
 }
 
 fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> {
-    Document::open(score)?.print(&Fonts::load()?, printer, 1)
+    Document::open(score)?.print(&Fonts::load()?, printer, 1, None)
 }
 
 enum Change {
@@ -288,7 +288,7 @@ fn export_settings(out: &std::path::Path) -> Result<(), String> {
 
 const USAGE: &str = "usage:
   tintapartitura [SCORE]
-  tintapartitura SCORE --pdf OUT.pdf
+  tintapartitura SCORE --pdf OUT.pdf [--part N]
   tintapartitura SCORE --print [PRINTER]
   tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT ... --save OUT
   tintapartitura SCORE --add-measures N | --remove-measures N ... --save OUT
@@ -312,7 +312,13 @@ fn say(text: &str) -> Result<(), String> {
 fn main() -> ExitCode {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let result = match args.as_slice() {
-        [score, flag, out] if flag.as_os_str() == "--pdf" => export(score, out).map_err(|e| e.to_string()),
+        [score, flag, out] if flag.as_os_str() == "--pdf" => export(score, out, None).map_err(|e| e.to_string()),
+        [score, flag, out, only, part] if flag.as_os_str() == "--pdf" && only.as_os_str() == "--part" => {
+            match part.to_str().and_then(|p| p.parse::<usize>().ok()).and_then(|p| p.checked_sub(1)) {
+                Some(part) => export(score, out, Some(part)).map_err(|e| e.to_string()),
+                None => Err("--part counts from 1".to_owned()),
+            }
+        }
         [score, flag] if flag.as_os_str() == "--print" => print(score, None).map_err(|e| e.to_string()),
         [score, flag, printer] if flag.as_os_str() == "--print" => {
             print(score, Some(printer.to_string_lossy().into_owned())).map_err(|e| e.to_string())
