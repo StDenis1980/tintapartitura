@@ -93,6 +93,15 @@ enum Leave {
     Show(Box<Document>),
 }
 
+/// Whether a command writes into the score's notes or measures.
+fn changes_notes(command: &str) -> bool {
+    let moves = matches!(
+        command,
+        "note.first" | "note.previous" | "note.next" | "note.line_above" | "note.line_below"
+    );
+    (command.starts_with("note.") && !moves) || command.starts_with("measure.") || matches!(command, "edit.paste" | "score.transpose")
+}
+
 /// The note length a command chooses.
 pub fn length_of(command: &str) -> Option<NoteValue> {
     LENGTHS.iter().find(|l| l.0 == command).map(|l| l.1)
@@ -305,6 +314,11 @@ impl Viewer {
     }
 
     pub fn run(&mut self, ctx: &egui::Context, command: &str) {
+        // At concert pitch the letters on the page are not the ones the file holds: no writing.
+        if self.document.as_ref().is_some_and(Document::is_concert) && changes_notes(command) {
+            self.message = tr(self.lang, "Concert pitch is for looking: switch it off to edit").to_owned();
+            return;
+        }
         match command {
             "file.new" => self.new_score = Some(NewScoreDialog::default()),
             "score.transpose" => self.transposing = Some((2, None)),
@@ -506,6 +520,23 @@ impl Viewer {
                 }
             }
             "view.page" | "view.strip" => self.set_strip(command == "view.strip"),
+            "view.concert" => {
+                if let Some(document) = &mut self.document {
+                    let concert = !document.is_concert();
+                    match document.set_concert(concert) {
+                        Ok(true) => {
+                            self.message = if concert {
+                                tr(self.lang, "Concert pitch: as the instruments sound").to_owned()
+                            } else {
+                                String::new()
+                            };
+                            self.redraw();
+                        }
+                        Ok(false) => self.message = tr(self.lang, "No instrument of this score transposes").to_owned(),
+                        Err(error) => self.message = error.to_string(),
+                    }
+                }
+            }
             "view.keys" => {
                 self.store.update(|prefs| prefs.general.key_strip = !prefs.general.key_strip);
             }

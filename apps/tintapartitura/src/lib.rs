@@ -1,5 +1,6 @@
 //! What the program does without a window: open a score, draw a page, write a PDF.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
@@ -117,8 +118,16 @@ fn text_faces(database: &usvg::fontdb::Database) -> Option<(String, Vec<Vec<u8>>
     })
 }
 
-fn lay_out(editor: &Editor) -> Result<(Options, Vec<Page>), Error> {
-    let score = &editor.import().score;
+/// The score as it is to be shown: as written, or at concert pitch.
+fn shown(editor: &Editor, concert: bool) -> Cow<'_, craft_notation::Score> {
+    match concert.then(|| editor.concert()).flatten() {
+        Some(sounding) => Cow::Owned(sounding),
+        None => Cow::Borrowed(&editor.import().score),
+    }
+}
+
+fn lay_out(editor: &Editor, concert: bool) -> Result<(Options, Vec<Page>), Error> {
+    let score = &*shown(editor, concert);
     let options = Options::for_score(score);
     let pages = craft_engrave::engrave(score, &options)?;
     Ok((options, pages))
@@ -218,6 +227,8 @@ pub struct Document {
     unsaved: bool,
     /// Goes up with every change, so a copy of unsaved work knows when to be redone.
     revision: u64,
+    /// Whether the pages show the transposing instruments at concert pitch.
+    concert: bool,
 }
 
 /// What a note is, for telling the user which one is selected.
@@ -250,7 +261,7 @@ impl Document {
             return Err(Error::TooLarge);
         }
         let editor = Editor::open(bytes)?;
-        let (options, pages) = lay_out(&editor)?;
+        let (options, pages) = lay_out(&editor, false)?;
         let skipped = editor
             .import()
             .skipped
@@ -268,6 +279,7 @@ impl Document {
             unbacked: None,
             unsaved: false,
             revision: 0,
+            concert: false,
         })
     }
 
@@ -311,7 +323,7 @@ impl Document {
     }
 
     fn laid_in_a_line(&self) -> Result<(Options, Page), Error> {
-        let (page, options) = craft_engrave::engrave_strip(&self.editor.import().score, &self.options)?;
+        let (page, options) = craft_engrave::engrave_strip(&shown(&self.editor, self.concert), &self.options)?;
         Ok((options, page))
     }
 
@@ -681,7 +693,7 @@ impl Document {
 
     fn laid_out_again(&mut self) -> Result<(), Error> {
         self.revision += 1;
-        (self.options, self.pages) = lay_out(&self.editor)?;
+        (self.options, self.pages) = lay_out(&self.editor, self.concert)?;
         if self.strip.is_some() {
             self.strip = Some(self.laid_in_a_line()?);
             self.line = OnceLock::new();
@@ -696,6 +708,24 @@ impl Document {
 
     pub fn is_modified(&self) -> bool {
         self.unsaved || self.editor.is_modified()
+    }
+
+    pub fn is_concert(&self) -> bool {
+        self.concert
+    }
+
+    /// Shows the transposing instruments as they sound, or as their players read them; the
+    /// file is not touched. `false` if no instrument of the score transposes.
+    pub fn set_concert(&mut self, concert: bool) -> Result<bool, Error> {
+        if concert && self.editor.concert().is_none() {
+            return Ok(false);
+        }
+        self.concert = concert;
+        let revision = self.revision;
+        self.laid_out_again()?;
+        // Nothing of the score changed.
+        self.revision = revision;
+        Ok(true)
     }
 
     pub fn revision(&self) -> u64 {

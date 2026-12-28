@@ -642,7 +642,19 @@ impl Partitura {
             .new_target(args.get("path").and_then(Value::as_str).unwrap_or_default())?;
         let fonts = self.fonts()?;
         let part = args.get("part").map(|_| place(args, "part")).transpose()?;
-        let pdf = self.document()?.pdf(&fonts, part).map_err(|e| e.to_string())?;
+        let concert = args.get("concert").and_then(Value::as_bool).unwrap_or(false);
+        if concert && part.is_some() {
+            return Err("a player's part is read as written: leave out `concert` or `part`".into());
+        }
+        let document = self.document()?;
+        if concert && !document.set_concert(true).map_err(|e| e.to_string())? {
+            return Err("no instrument of this score transposes".into());
+        }
+        let pdf = document.pdf(&fonts, part).map_err(|e| e.to_string());
+        if concert {
+            document.set_concert(false).map_err(|e| e.to_string())?;
+        }
+        let pdf = pdf?;
         write_new(&target, &pdf)?;
         Ok(json!({"saved": shown(&target), "bytes": pdf.len()}))
     }
@@ -1239,7 +1251,7 @@ impl Tools for Partitura {
                 "Write a PDF",
                 "Writes the whole score, or one `part` laid out for its player, as a PDF to a new file in a folder this server may write to. Never replaces a file.",
                 object(
-                    json!({"path": string("The new file: absolute, or relative to the first write folder."), "part": {"type": "integer", "minimum": 1}}),
+                    json!({"path": string("The new file: absolute, or relative to the first write folder."), "part": {"type": "integer", "minimum": 1}, "concert": {"type": "boolean", "description": "Transposing instruments at concert pitch."}}),
                     &["path"],
                 ),
                 Effect::Files,

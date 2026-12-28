@@ -132,6 +132,7 @@ fn items(tab: Tab) -> &'static [Item] {
             DIVIDER,
             Item("view.page", None, Some("Show pages")),
             Item("view.strip", None, Some("Show as one line")),
+            Item("view.concert", None, Some("Concert pitch")),
             DIVIDER,
             Item("view.keys", None, Some("Note keys")),
             Item("view.parts", None, Some("Parts panel")),
@@ -337,6 +338,7 @@ impl Viewer {
         let general = &self.store.get().general;
         let shown = (id == "view.parts" && general.parts_panel) || (id == "view.properties" && general.properties_panel);
         let chosen = shown
+            || (id == "view.concert" && self.document.as_ref().is_some_and(tintapartitura::Document::is_concert))
             || (id == "app.error_reports" && self.store.get().reports.consent == Some(true))
             || note.is_some_and(|n| match id {
                 "note.dot" => n.length.is_some_and(|l| l.1 > 0),
