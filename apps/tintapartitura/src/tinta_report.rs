@@ -187,6 +187,7 @@ fn report(kind: &str, message: &str, location: &str, frames: Vec<String>, second
         "app": APP,
         "kind": kind,
         "version": env!("CARGO_PKG_VERSION"),
+        "commit": env!("TINTA_COMMIT"),
                 "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
         "message": scrub(message).chars().take(2000).collect::<String>(),
         "location": scrub(location),

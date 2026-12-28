@@ -29,7 +29,30 @@ fn music_font() -> Result<PathBuf, String> {
     Ok(file)
 }
 
+/// The commit this build was made from, for reports and feedback: `TINTA_COMMIT` when a packager
+/// sets it, else what git says, else nothing (a build from a source archive).
+fn commit() -> String {
+    println!("cargo::rerun-if-env-changed=TINTA_COMMIT");
+    if let Ok(commit) = std::env::var("TINTA_COMMIT") {
+        return commit;
+    }
+    // Written at every commit and checkout; absent outside a git clone.
+    let log = std::path::Path::new("../../.git/logs/HEAD");
+    if log.exists() {
+        println!("cargo::rerun-if-changed={}", log.display());
+    }
+    std::process::Command::new("git")
+        .args(["rev-parse", "--short=12", "HEAD"])
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .map(|out| out.trim().to_owned())
+        .unwrap_or_default()
+}
+
 fn main() {
+    println!("cargo::rustc-env=TINTA_COMMIT={}", commit().trim());
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-env-changed=CRAFT_FONTS_DIR");
     if let Err(error) = craft_i18n_build::Catalogs::new("tintapartitura").write("craft_i18n.rs") {
