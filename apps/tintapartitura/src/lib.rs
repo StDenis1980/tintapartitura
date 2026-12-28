@@ -145,8 +145,9 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::NoTriplet => "a triplet cannot be made of this note",
         EditError::TripletInUse => "a triplet with notes after its first one stays",
         EditError::UnknownChord => "that is not a chord symbol this program knows",
-        EditError::ClipMeter => "the measure copied has another time signature",
-        EditError::ClipStaves => "the measure copied has another number of staves",
+        EditError::ClipMeter => "what was copied has another time signature",
+        EditError::ClipStaves => "what was copied has another number of staves",
+        EditError::ClipTooLong => "there are not enough measures left for what was copied",
         _ => return error.to_string(),
     };
     text::tr(lang, text).to_owned()
@@ -445,14 +446,14 @@ impl Document {
         self.laid_out_again()
     }
 
-    /// See [`Editor::copy_measure`].
-    pub fn copy_measure(&self, part: usize, measure: usize) -> Result<Clip, Error> {
-        Ok(self.editor.copy_measure(part, measure)?)
+    /// See [`Editor::copy_measures`].
+    pub fn copy_measures(&self, part: usize, first: usize, last: usize) -> Result<Clip, Error> {
+        Ok(self.editor.copy_measures(part, first, last)?)
     }
 
-    /// See [`Editor::paste_measure`].
-    pub fn paste_measure(&mut self, part: usize, measure: usize, clip: &Clip) -> Result<(), Error> {
-        self.editor.paste_measure(part, measure, clip)?;
+    /// See [`Editor::paste_measures`].
+    pub fn paste_measures(&mut self, part: usize, first: usize, clip: &Clip) -> Result<(), Error> {
+        self.editor.paste_measures(part, first, clip)?;
         self.laid_out_again()
     }
 

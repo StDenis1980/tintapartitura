@@ -71,23 +71,25 @@ impl Viewer {
                 }
             }
             heading(ui, tr(lang, "Measure map"));
+            let passage = self.passage().filter(|_| self.selected.is_some_and(|s| s.part == part));
             egui::Grid::new("measure map").spacing([4.0, 4.0]).show(ui, |ui| {
                 for (i, (number, filled)) in map.iter().enumerate() {
                     let mut text = egui::RichText::new(number);
                     // Measures that have notes stand out, in weight as well as in colour.
                     // The chosen one keeps the colour written on the accent.
-                    if here != Some(i) {
+                    let picked = here == Some(i) || passage.is_some_and(|(a, b)| (a..=b).contains(&i));
+                    if !picked {
                         text = if *filled { text.strong() } else { text.weak() };
                     }
-                    let button = egui::Button::selectable(here == Some(i), text).min_size(egui::vec2(34.0, 28.0));
-                    let button = if *filled && here != Some(i) {
+                    let button = egui::Button::selectable(picked, text).min_size(egui::vec2(34.0, 28.0));
+                    let button = if *filled && !picked {
                         button.fill(ui.visuals().widgets.inactive.weak_bg_fill)
                     } else {
                         button
                     };
                     let response = ui.add(button);
                     let name = fill(lang, "measure {n}", "n", number);
-                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, here == Some(i), &name));
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, picked, &name));
                     if response.clicked() {
                         go = Some((part, i));
                     }
@@ -104,7 +106,7 @@ impl Viewer {
             self.remove_instrument(part);
         }
         if let Some((part, measure)) = go {
-            self.go_to(part, measure);
+            self.go_to(part, measure, ui.input(|input| input.modifiers.shift));
         }
     }
 
@@ -248,12 +250,12 @@ impl Viewer {
     }
 
     /// Selects the start of a measure of a part.
-    fn go_to(&mut self, part: usize, measure: usize) {
+    fn go_to(&mut self, part: usize, measure: usize, shift: bool) {
         let Some(note) = self.document.as_ref().and_then(|d| d.first_in(part, measure)) else {
             return;
         };
         self.reveal = true;
-        self.select(Some(note));
+        self.clicked(note, shift);
     }
 
     /// A button that shows or hides one of the panels, drawn as the window with that side marked.

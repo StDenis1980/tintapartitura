@@ -36,7 +36,9 @@ pub struct Viewer {
     /// Where the open score was read from, and where Save writes.
     pub path: Option<PathBuf>,
     pub selected: Option<NoteRef>,
-    /// The measure last copied.
+    /// The measure at the other end of a passage, picked with Shift.
+    pub until: Option<usize>,
+    /// The measures last copied.
     pub clip: Option<Clip>,
     /// The selected note has just been written, so the next letter goes to the one after it.
     typed: bool,
@@ -143,6 +145,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 path: None,
                 selected: None,
                 clip: None,
+                until: None,
                 typed: false,
                 pen: None,
                 reveal: false,
@@ -275,8 +278,8 @@ impl Viewer {
             "edit.undo" => self.history(false),
             "edit.redo" => self.history(true),
             "edit.copy" => {
-                if let (Some(note), Some(document)) = (self.selected, &self.document) {
-                    match document.copy_measure(note.part, note.measure) {
+                if let (Some(note), Some((first, last)), Some(document)) = (self.selected, self.passage(), &self.document) {
+                    match document.copy_measures(note.part, first, last) {
                         Ok(clip) => {
                             self.clip = Some(clip);
                             // The system reports a paste only when its clipboard holds text.
@@ -289,8 +292,8 @@ impl Viewer {
                 }
             }
             "edit.paste" => {
-                if let (Some(note), Some(clip)) = (self.selected, self.clip.clone()) {
-                    let result = self.document.as_mut().map(|d| d.paste_measure(note.part, note.measure, &clip));
+                if let (Some(note), Some((first, _)), Some(clip)) = (self.selected, self.passage(), self.clip.clone()) {
+                    let result = self.document.as_mut().map(|d| d.paste_measures(note.part, first, &clip));
                     self.edited(result);
                 }
             }
@@ -733,8 +736,24 @@ impl Viewer {
     /// The selection moved by other means than typing.
     pub fn select(&mut self, note: Option<NoteRef>) {
         self.selected = note;
+        self.until = None;
         self.typed = false;
         self.pen = None;
+    }
+
+    /// The first and last of the measures picked.
+    pub fn passage(&self) -> Option<(usize, usize)> {
+        let here = self.selected?.measure;
+        let other = self.until.unwrap_or(here);
+        Some((here.min(other), here.max(other)))
+    }
+
+    /// Selects what was clicked; with Shift, in the same part, the passage reaches to it instead.
+    pub fn clicked(&mut self, note: NoteRef, shift: bool) {
+        match self.selected {
+            Some(selected) if shift && selected.part == note.part => self.until = Some(note.measure),
+            _ => self.select(Some(note)),
+        }
     }
 
     fn history(&mut self, forward: bool) {
@@ -1163,7 +1182,10 @@ impl Viewer {
             });
         });
         if let Some(note) = clicked {
-            self.select(note);
+            match note {
+                Some(note) => self.clicked(note, ui.input(|input| input.modifiers.shift)),
+                None => self.select(None),
+            }
         }
     }
 

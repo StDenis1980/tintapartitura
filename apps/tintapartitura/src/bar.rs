@@ -52,8 +52,8 @@ fn items(tab: Tab) -> &'static [Item] {
         Tab::Home => &[
             Item("edit.undo", None, Some("Undo")),
             Item("edit.redo", None, Some("Redo")),
-            Item("edit.copy", None, Some("Copy measure")),
-            Item("edit.paste", None, Some("Paste measure")),
+            Item("edit.copy", None, Some("Copy measures")),
+            Item("edit.paste", None, Some("Paste measures")),
             DIVIDER,
             Item("note.length_1", Some('\u{E1D2}'), None),
             Item("note.length_2", Some('\u{E1D3}'), None),
