@@ -43,6 +43,7 @@ fn items(tab: Tab) -> &'static [Item] {
             DIVIDER,
             Item("file.save", None, Some("Save")),
             Item("file.save_as", None, Some("Save As…")),
+            Item("file.save_template", None, Some("Save as template…")),
             Item("score.info", None, Some("Title and composer…")),
             Item("score.page", None, Some("Page setup…")),
             Item("score.transpose", None, Some("Transpose…")),
@@ -204,6 +205,7 @@ impl Viewer {
             | "file.save_part_pdf"
             | "file.save_all_parts"
             | "score.check"
+            | "file.save_template"
             | "measure.add"
             | "measure.remove" => open.is_some(),
             "app.error_reports" => crate::tinta_report::available(),

@@ -186,6 +186,12 @@ fn files_outside_the_folders_are_refused_and_a_page_can_be_seen() {
         json!({"ranges": [{"instrument": "flute", "low": "C6", "high": "C7"}]}),
     );
     assert!(check.to_string().contains("outside"), "{check}");
+    assert!(!s.call("save_template", json!({"path": "band.musicxml"})).1);
+    let (made, failed) = s.call(
+        "new_from_template",
+        json!({"path": "band.musicxml", "measures": 3, "title": "Next"}),
+    );
+    assert!(!failed && made.to_string().contains("Next"), "{made}");
     let (parts, failed) = s.call("export_parts", json!({}));
     assert!(!failed, "{parts}");
     assert!(s.call("export_parts", json!({})).1, "a part is never replaced");

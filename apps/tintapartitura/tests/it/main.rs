@@ -351,3 +351,25 @@ fn every_part_gets_its_own_pdf_and_none_is_replaced() {
     );
     std::fs::remove_dir_all(folder).unwrap();
 }
+
+#[test]
+fn a_kept_template_starts_a_new_piece_and_can_be_deleted() {
+    let dir = std::env::temp_dir().join(format!("tintapartitura-templates-{}", std::process::id()));
+    let document = Document::from_bytes(SCORE.into(), "test".into()).unwrap();
+    tintapartitura::templates::save(&dir, "Duo/band", &document.template().unwrap()).unwrap();
+    let names = tintapartitura::templates::list(&dir);
+    assert_eq!(names.len(), 1, "{names:?}");
+    let score = tintapartitura::templates::read(&dir, &names[0]).unwrap();
+    let new = Document::from_template(score, 4, "Next", "").unwrap();
+    assert_eq!(
+        (new.title.as_str(), new.parts(), new.measures(0).len()),
+        ("Next", document.parts(), 4)
+    );
+    assert!(
+        new.is_modified() && new.measures(0).iter().all(|m| !m.1),
+        "it starts empty and unsaved"
+    );
+    tintapartitura::templates::remove(&dir, &names[0]).unwrap();
+    assert!(tintapartitura::templates::list(&dir).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
+}

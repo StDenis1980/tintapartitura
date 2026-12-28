@@ -17,7 +17,7 @@ use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
-use tintapartitura::{Document, Fonts, PAPERS, STAFF_MM};
+use tintapartitura::{Document, Fonts, PAPERS, STAFF_MM, templates};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
@@ -75,6 +75,8 @@ pub struct Viewer {
     transposing: Option<(i8, Option<usize>)>,
     /// The part the "Save a part" dialog has chosen, while it is open.
     pub(crate) check: Option<crate::check_window::CheckWindow>,
+    /// The name being typed for a new template.
+    naming_template: Option<String>,
     exporting_part: Option<Option<usize>>,
     /// Why the last file did not open, until the person closes the dialog that says it.
     failed: Option<String>,
@@ -237,6 +239,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 transposing: None,
                 exporting_part: None,
                 check: None,
+                naming_template: None,
                 failed: None,
                 printing: None,
                 paging: None,
@@ -339,7 +342,7 @@ impl Viewer {
             return;
         }
         match command {
-            "file.new" => self.new_score = Some(NewScoreDialog::default()),
+            "file.new" => self.new_score = Some(NewScoreDialog::with_templates(self.templates())),
             "score.transpose" => self.transposing = Some((2, None)),
             "score.page" => self.paging = self.document.as_ref().map(Document::page_setup),
             "score.info" => {
@@ -473,6 +476,7 @@ impl Viewer {
             "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
             "file.save_all_parts" => self.export_all_parts(),
             "score.check" => self.show_check(),
+            "file.save_template" => self.naming_template = self.document.as_ref().map(|d| d.title.clone()),
             "file.print" => self.show_print(),
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
             "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
@@ -937,14 +941,85 @@ impl Viewer {
             Answer::Cancel => self.new_score = None,
             Answer::Create(xml) => {
                 self.new_score = None;
-                match Document::new_score(xml) {
-                    Ok(document) if self.document.as_ref().is_some_and(Document::is_modified) => {
-                        self.asking = Some(Leave::Show(Box::new(document)));
-                    }
-                    Ok(document) => self.show_new(document),
-                    Err(error) => self.message = error.to_string(),
+                self.take_new(Document::new_score(xml));
+            }
+            Answer::FromTemplate {
+                name,
+                title,
+                composer,
+                measures,
+            } => {
+                self.new_score = None;
+                if let Some(dir) = self.template_dir() {
+                    let made = templates::read(&dir, &name).and_then(|score| Document::from_template(score, measures, &title, &composer));
+                    self.take_new(made);
                 }
             }
+            Answer::Forget(name) => {
+                if let Some(dir) = self.store.dir().map(|dir| dir.join("templates")) {
+                    match templates::remove(&dir, &name) {
+                        Ok(()) => dialog.forget(&name),
+                        Err(error) => self.message = error.to_string(),
+                    }
+                }
+            }
+        }
+    }
+
+    /// Shows the score just set up, after asking about one with unsaved changes.
+    fn take_new(&mut self, made: Result<Document, tintapartitura::Error>) {
+        match made {
+            Ok(document) if self.document.as_ref().is_some_and(Document::is_modified) => {
+                self.asking = Some(Leave::Show(Box::new(document)));
+            }
+            Ok(document) => self.show_new(document),
+            Err(error) => self.message = error.to_string(),
+        }
+    }
+
+    fn template_dir(&self) -> Option<PathBuf> {
+        self.store.dir().map(|dir| dir.join("templates"))
+    }
+
+    fn templates(&self) -> Vec<String> {
+        self.template_dir().map(|dir| templates::list(&dir)).unwrap_or_default()
+    }
+
+    fn name_template_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some(name) = &mut self.naming_template else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("save as template")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(tr(lang, "Save as template"));
+            ui.label(tr(lang, "Keeps the instruments, key, time signature and page, without the music."));
+            let label = ui.label(tr(lang, "Name"));
+            let field = ui
+                .add(egui::TextEdit::singleline(name).desired_width(320.0).char_limit(60))
+                .labelled_by(label.id);
+            // Enter in the field saves; the one that opened the window does not.
+            let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if ui.memory(|m| m.focused()).is_none() {
+                field.request_focus();
+            }
+            ui.horizontal(|ui| {
+                done = ui
+                    .add_enabled(!name.trim().is_empty(), egui::Button::new(tr(lang, "Save")))
+                    .clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= entered && !name.trim().is_empty();
+        });
+        if done {
+            let name = self.naming_template.take().unwrap_or_default();
+            if let (Some(document), Some(dir)) = (&self.document, self.template_dir()) {
+                self.message = match document.template().and_then(|score| templates::save(&dir, &name, &score)) {
+                    Ok(()) => fill(lang, "Saved {path}", "path", name.trim()),
+                    Err(error) => error.to_string(),
+                };
+            }
+        } else if cancel || response.should_close() {
+            self.naming_template = None;
         }
     }
 
@@ -1562,6 +1637,7 @@ impl Viewer {
             || self.info.is_some()
             || self.transposing.is_some()
             || self.exporting_part.is_some()
+            || self.naming_template.is_some()
             || self.failed.is_some()
             || self.asking.is_some()
             || self.words.is_some()
@@ -1803,6 +1879,7 @@ impl eframe::App for Viewer {
         self.transpose_dialog(ui.ctx());
         self.export_part_dialog(ui.ctx());
         self.check_window(ui.ctx());
+        self.name_template_dialog(ui.ctx());
         self.failure_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());

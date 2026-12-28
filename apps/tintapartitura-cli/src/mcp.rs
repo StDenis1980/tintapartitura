@@ -677,6 +677,25 @@ impl Partitura {
         Ok(json!({"saved": shown(&target), "bytes": pdf.len()}))
     }
 
+    fn save_template(&mut self, args: &Value) -> Result<Value, String> {
+        let target = self
+            .roots
+            .new_target(args.get("path").and_then(Value::as_str).unwrap_or_default())?;
+        let score = self.document()?.template().map_err(|e| e.to_string())?;
+        write_new(&target, &score)?;
+        Ok(json!({"saved": shown(&target)}))
+    }
+
+    fn new_from_template(&mut self, args: &Value) -> Result<Value, String> {
+        let source = self.roots.source(args.get("path").and_then(Value::as_str).unwrap_or_default())?;
+        let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
+        let measures = u32::try_from(int(args, "measures").unwrap_or(0)).unwrap_or(0);
+        let score = std::fs::read(&source).map_err(|e| format!("{}: {e}", shown(&source)))?;
+        let document = Document::from_template(score, measures, text("title"), text("composer")).map_err(|e| e.to_string())?;
+        self.open = Some(Open { document, path: None });
+        self.info()
+    }
+
     fn check_score(&mut self, args: &Value) -> Result<Value, String> {
         let mut ranges = tintapartitura::settings::Ranges::new();
         for range in args.get("ranges").and_then(Value::as_array).into_iter().flatten().take(64) {
@@ -1327,6 +1346,26 @@ impl Tools for Partitura {
                 Effect::Files,
             ),
             tool(
+                "save_template",
+                "Keep as a template",
+                "Writes the score's instruments, clefs, key, time signature and page without any music, to a new file in a write folder.",
+                object(
+                    json!({"path": string("The new file: absolute, or relative to the first write folder.")}),
+                    &["path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "new_from_template",
+                "Start from another score",
+                "Makes a new, unsaved score for the players of a template or of any score in a read folder, and opens it.",
+                object(
+                    json!({"path": string("The template or score."), "measures": {"type": "integer", "minimum": 1, "maximum": 2000}, "title": string("Title."), "composer": string("Composer.")}),
+                    &["path", "measures"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "check_score",
                 "Look the score over",
                 "What a player would stop at before the score is printed: notes outside an instrument's range, measures nobody plays or that do not add up, ties and slurs with one end, lettering that overlaps. Changes nothing. `ranges` overrides an instrument's usual range.",
@@ -1411,6 +1450,8 @@ impl Tools for Partitura {
             "export_pdf" => self.export_pdf(args),
             "export_parts" => self.export_parts(args),
             "check_score" => self.check_score(args),
+            "save_template" => self.save_template(args),
+            "new_from_template" => self.new_from_template(args),
             "save_score" => self.save_score(args),
             _ => Err(format!("no such tool: {name}")),
         };

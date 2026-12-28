@@ -63,6 +63,8 @@ comes with the window's control channel.
 | `add_instrument`, `remove_instrument` | Add a part under the others; take a part out |
 | `undo`, `redo` | Take back or redo a change |
 | `render_page` | A PNG of a page as it is now |
+| `new_from_template` | A new empty score for the players of a template or another score |
+| `save_template` | The players, key, time signature and page, without music |
 | `check_score` | What a player would stop at before printing: range, gaps, ties, overlaps |
 | `export_parts` | every instrument's part as its own PDF in a write folder |
 | `export_parts` | Every instrument's part as its own PDF in a write folder |

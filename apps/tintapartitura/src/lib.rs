@@ -15,6 +15,7 @@ use resvg::{tiny_skia, usvg};
 
 pub mod recovery;
 pub mod settings;
+pub mod templates;
 pub mod text;
 
 pub const MUSIC_FONT: &[u8] = include_bytes!(env!("TINTAPARTITURA_MUSIC_FONT"));
@@ -286,6 +287,17 @@ impl Document {
             revision: 0,
             concert: false,
         })
+    }
+
+    /// This score as a template: its players and page without the music or the names.
+    pub fn template(&self) -> Result<Vec<u8>, Error> {
+        Ok(self.editor.emptied(1, "", "")?)
+    }
+
+    /// A new score for the players of `template`, `measures` long.
+    pub fn from_template(template: Vec<u8>, measures: u32, title: &str, composer: &str) -> Result<Self, Error> {
+        let score = Editor::open(template)?.emptied(measures, title, composer)?;
+        Self::new_score(String::from_utf8_lossy(&score).into_owned())
     }
 
     /// A score that was just set up, as written by [`craft_notation::new_score`].
