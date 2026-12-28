@@ -49,6 +49,7 @@ comes with the window's control channel.
 | `transpose` | The whole score, or one `part`, up or down, keys and chord symbols too |
 | `set_score_info` | The title and the composer |
 | `copy_measures` | Puts the music of other measures in place of these |
+| `toggle_line` | Puts or takes an 8va, 8vb or pedal line, to the end of a measure |
 | `toggle_hairpin`, `toggle_repeat` | Puts or takes a crescendo or diminuendo; the start or end of a repeat |
 | `second_voice` | Adds, goes to or takes away a second voice in a measure |
 | `toggle_grace` | Puts or takes a grace note before a note |

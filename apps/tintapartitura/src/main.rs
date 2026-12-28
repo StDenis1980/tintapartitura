@@ -27,7 +27,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use craft_i18n::Lang;
-use craft_notation::{INSTRUMENTS, NewScore, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
 use tintapartitura::{Document, Error, Fonts, settings, staff_names};
 
 fn export(score: &std::path::Path, out: &std::path::Path, part: Option<usize>) -> Result<(), Error> {
@@ -62,6 +62,8 @@ enum Change {
     DeleteMeasure,
     Paste(usize, usize),
     Hairpin(bool),
+    /// The line and, if it goes further than its measure, the last one, counted from 0.
+    Line(LineKind, Option<usize>),
     Repeat(bool),
     /// Whether it is a page break.
     Break(bool),
@@ -87,6 +89,15 @@ enum Change {
     Tuplet(u32),
     Grace,
     SecondVoice,
+}
+
+fn line_kind(name: &str) -> Option<LineKind> {
+    match name {
+        "8va" => Some(LineKind::OctaveUp),
+        "8vb" => Some(LineKind::OctaveDown),
+        "pedal" => Some(LineKind::Pedal),
+        _ => None,
+    }
 }
 
 fn letter(text: &str) -> Option<Step> {
@@ -129,6 +140,12 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
         Change::Slur
     } else if kind == "crescendo" || kind == "diminuendo" {
         Change::Hairpin(kind == "crescendo")
+    } else if let Some(line) = line_kind(kind) {
+        let last = match fields.next() {
+            Some(last) => Some(last.parse::<usize>().ok()?.checked_sub(1)?),
+            None => None,
+        };
+        Change::Line(line, last)
     } else if kind == "repeat" {
         Change::Repeat(fields.next()? == "start")
     } else if kind == "break" {
@@ -295,6 +312,7 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                         .copy_measures(note.part, first, last)
                         .and_then(|clip| document.paste_measures(note.part, note.measure, &clip)),
                     Change::Hairpin(crescendo) => document.toggle_hairpin(note, crescendo),
+                    Change::Line(line, last) => document.toggle_line(note, last.unwrap_or(note.measure), line),
                     Change::Repeat(forward) => document.toggle_repeat(note.measure, forward),
                     Change::Break(page) => document.toggle_break(note.measure, page),
                     Change::DoubleBar => document.toggle_double_bar(note.measure),
@@ -343,7 +361,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, 8va[:LASTMEASURE], 8vb[:LASTMEASURE], pedal[:LASTMEASURE], repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

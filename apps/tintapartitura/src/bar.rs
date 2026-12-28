@@ -102,6 +102,9 @@ fn items(tab: Tab) -> &'static [Item] {
             DIVIDER,
             Item("note.crescendo", None, Some("Crescendo")),
             Item("note.diminuendo", None, Some("Diminuendo")),
+            Item("note.line_8va", None, Some("8va line")),
+            Item("note.line_8vb", None, Some("8vb line")),
+            Item("note.pedal_line", None, Some("Pedal line")),
             Item("measure.repeat_start", None, Some("Start repeat")),
             Item("measure.repeat_end", None, Some("End repeat")),
             Item("measure.ending_1", None, Some("First ending")),
@@ -197,8 +200,8 @@ impl Viewer {
             "app.forget_reports" => !self.store.get().reports.install_id.is_empty(),
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
-            "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.delete" | "note.sharpen"
-            | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.line_8va" | "note.line_8vb"
+            | "note.pedal_line" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
             "measure.insert" | "measure.delete" => note.is_some(),
             // A rest can be held, but takes no other mark.
             "note.mark_fermata"

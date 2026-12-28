@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use craft_keymap::{CommandRef, Keymap};
-use craft_notation::{Clip, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{Clip, LineKind, NoteRef, NoteValue, PitchChange, Step};
 use craft_settings::SettingsStore;
 use eframe::egui;
 use tintapartitura::recovery::{self, Keeper};
@@ -479,6 +479,27 @@ impl Viewer {
             "note.crescendo" | "note.diminuendo" => {
                 if let Some(note) = self.selected {
                     let result = self.document.as_mut().map(|d| d.toggle_hairpin(note, command == "note.crescendo"));
+                    self.edited(result);
+                }
+            }
+            "note.line_8va" | "note.line_8vb" | "note.pedal_line" => {
+                if let Some(note) = self.selected {
+                    let kind = match command {
+                        "note.line_8va" => LineKind::OctaveUp,
+                        "note.line_8vb" => LineKind::OctaveDown,
+                        _ => LineKind::Pedal,
+                    };
+                    // Over a passage picked with Shift, from whichever end comes first.
+                    let other = self.until.unwrap_or(note.measure);
+                    let from = if other < note.measure {
+                        self.document.as_ref().and_then(|d| d.first_in(note.part, other))
+                    } else {
+                        None
+                    };
+                    let result = self
+                        .document
+                        .as_mut()
+                        .map(|d| d.toggle_line(from.unwrap_or(note), other.max(note.measure), kind));
                     self.edited(result);
                 }
             }

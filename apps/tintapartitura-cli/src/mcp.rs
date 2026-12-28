@@ -9,7 +9,7 @@
 
 use craft_i18n::Lang;
 use craft_mcp_server::{Effect, Info, Server, Tools, image_result, object, string, text_result, tool};
-use craft_notation::{INSTRUMENTS, NewScore, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
 use serde_json::{Value, json};
 use tintapartitura::{Document, Error, Fonts, describe};
 
@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, toggle_grace, second_voice, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, toggle_break, toggle_double_bar, toggle_sign, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_page, set_key, \
+write_rest, set_length, triplet, toggle_grace, second_voice, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_line, toggle_repeat, toggle_break, toggle_double_bar, toggle_sign, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_page, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -306,6 +306,24 @@ impl Partitura {
             .and_then(Value::as_bool)
             .ok_or("`crescendo` is true or false")?;
         Ok(self.edit(at, |d| d.toggle_hairpin(at, crescendo))?.1)
+    }
+
+    fn toggle_line(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let kind = match args.get("line").and_then(Value::as_str) {
+            Some("8va") => LineKind::OctaveUp,
+            Some("8vb") => LineKind::OctaveDown,
+            Some("pedal") => LineKind::Pedal,
+            _ => return Err("`line` is 8va, 8vb or pedal".into()),
+        };
+        let last = match args.get("last_measure").and_then(Value::as_u64) {
+            Some(last) => usize::try_from(last)
+                .ok()
+                .and_then(|m| m.checked_sub(1))
+                .ok_or("`last_measure` counts from 1")?,
+            None => at.measure,
+        };
+        Ok(self.edit(at, |d| d.toggle_line(at, last, kind))?.1)
     }
 
     fn toggle_repeat(&mut self, args: &Value) -> Result<Value, String> {
@@ -1004,6 +1022,18 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "toggle_line",
+                "Put or take an octave or pedal line",
+                "Draws an 8va, 8vb or pedal line from the note to the last note of its voice in last_measure (default: its own measure); where such a line starts, takes it away. Pitches stay as they sound.",
+                object(
+                    note_props(
+                        json!({"line": {"type": "string", "enum": ["8va", "8vb", "pedal"]}, "last_measure": {"type": "integer", "minimum": 1}}),
+                    ),
+                    &["part", "measure", "note", "line"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "toggle_repeat",
                 "Put or take a repeat",
                 "Starts (start true) or ends a repeat at the measure of the note, in every part, or takes it away.",
@@ -1291,6 +1321,7 @@ impl Tools for Partitura {
             "unslur" => self.slur(args, false),
             "toggle_mark" => self.toggle_mark(args),
             "toggle_hairpin" => self.toggle_hairpin(args),
+            "toggle_line" => self.toggle_line(args),
             "toggle_repeat" => self.toggle_repeat(args),
             "toggle_break" => self.toggle_break(args),
             "toggle_double_bar" => self.toggle_double_bar(args),

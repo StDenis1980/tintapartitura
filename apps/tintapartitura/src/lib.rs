@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
 use craft_notation::CLEFS;
-use craft_notation::{ChangeKind, Clip, DirectionKind, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{ChangeKind, Clip, DirectionKind, EditError, Editor, Instrument, LineKind, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod recovery;
@@ -179,6 +179,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::Pickup => "a pickup is made of an empty first measure, shorter than the meter",
         EditError::OnlyMeasure => "a score keeps at least one measure",
         EditError::RepeatMeasure => "a measure with a repeat or an ending cannot be removed",
+        EditError::LineThere => "a line already runs here",
         EditError::RepeatBar => "a repeat already ends this measure",
         EditError::ClipTooLong => "there are not enough measures left for what was copied",
         _ => return error.to_string(),
@@ -604,6 +605,12 @@ impl Document {
     /// See [`Editor::toggle_hairpin`].
     pub fn toggle_hairpin(&mut self, note: NoteRef, crescendo: bool) -> Result<(), Error> {
         self.editor.toggle_hairpin(note, crescendo)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_line`].
+    pub fn toggle_line(&mut self, note: NoteRef, last: usize, kind: LineKind) -> Result<(), Error> {
+        self.editor.toggle_line(note, last, kind)?;
         self.laid_out_again()
     }
 
