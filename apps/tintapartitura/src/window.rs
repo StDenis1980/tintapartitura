@@ -194,15 +194,10 @@ impl Viewer {
             return;
         }
         let lang = self.lang;
-        let dark = ctx.global_style().visuals.dark_mode;
         let card = crate::tinta_consent_card::Card {
             lang: I18N.code(lang),
             app: "Tinta Partitura",
-            accent: if dark {
-                egui::Color32::from_rgb(0xD2, 0xA8, 0xE3)
-            } else {
-                egui::Color32::from_rgb(0x6B, 0x3A, 0x7D)
-            },
+            accent: None,
             title: tr(lang, "Send error reports automatically?"),
             yes: tr(lang, "Yes, send reports"),
             no: tr(lang, "No"),
