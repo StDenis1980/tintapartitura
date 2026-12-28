@@ -677,6 +677,28 @@ impl Partitura {
         Ok(json!({"saved": shown(&target), "bytes": pdf.len()}))
     }
 
+    fn check_score(&mut self, args: &Value) -> Result<Value, String> {
+        let mut ranges = tintapartitura::settings::Ranges::new();
+        for range in args.get("ranges").and_then(Value::as_array).into_iter().flatten().take(64) {
+            let text = |key: &str| range.get(key).and_then(Value::as_str).unwrap_or_default();
+            let (instrument, low, high) = (text("instrument"), text("low"), text("high"));
+            if [low, high].iter().any(|note| craft_notation::Pitch::parse(note).is_none()) {
+                return Err(format!("{instrument}: give `low` and `high` as notes such as C4 or Bb3"));
+            }
+            ranges.insert(instrument.to_owned(), [low.to_owned(), high.to_owned()]);
+        }
+        let issues: Vec<Value> = self
+            .document()?
+            .check(craft_i18n::Lang::EN, &ranges)
+            .into_iter()
+            .map(|issue| match issue.note {
+                Some(n) => json!({"found": issue.text, "part": n.part + 1, "measure": n.measure + 1, "note": n.note + 1}),
+                None => json!({"found": issue.text}),
+            })
+            .collect();
+        Ok(json!({"issues": issues}))
+    }
+
     fn export_parts(&mut self, args: &Value) -> Result<Value, String> {
         let folder = std::path::Path::new(args.get("folder").and_then(Value::as_str).unwrap_or_default()).to_path_buf();
         let fonts = self.fonts()?;
@@ -1305,6 +1327,16 @@ impl Tools for Partitura {
                 Effect::Files,
             ),
             tool(
+                "check_score",
+                "Look the score over",
+                "What a player would stop at before the score is printed: notes outside an instrument's range, measures nobody plays or that do not add up, ties and slurs with one end, lettering that overlaps. Changes nothing. `ranges` overrides an instrument's usual range.",
+                object(
+                    json!({"ranges": {"type": "array", "maxItems": 64, "items": {"type": "object", "properties": {"instrument": string("flute, alto-sax, violin…"), "low": string("Lowest written note, such as C4."), "high": string("Highest written note, such as D7.")}, "required": ["instrument", "low", "high"]}}}),
+                    &[],
+                ),
+                Effect::ReadOnly,
+            ),
+            tool(
                 "export_parts",
                 "Write every part",
                 "Writes each instrument's own part as a PDF into a folder this server may write to, named after the piece and the instrument. Writes nothing if one of those files is there already.",
@@ -1378,6 +1410,7 @@ impl Tools for Partitura {
             "render_page" => return self.render_page(args).unwrap_or_else(fail),
             "export_pdf" => self.export_pdf(args),
             "export_parts" => self.export_parts(args),
+            "check_score" => self.check_score(args),
             "save_score" => self.save_score(args),
             _ => Err(format!("no such tool: {name}")),
         };

@@ -13,6 +13,7 @@
 #[cfg(target_os = "macos")]
 mod apple_events;
 mod bar;
+mod check_window;
 mod new_score;
 mod panels;
 mod shortcuts;

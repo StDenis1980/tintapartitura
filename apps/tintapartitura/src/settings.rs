@@ -15,7 +15,12 @@ pub struct Prefs {
     pub shortcuts: Overrides,
     /// The choice about automatic error reports.
     pub reports: ReportsPrefs,
+    /// Instrument ranges the user changed for the check before printing: by instrument id, the
+    /// lowest and highest written note ("C4").
+    pub ranges: Ranges,
 }
+
+pub type Ranges = std::collections::BTreeMap<String, [String; 2]>;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Default, Debug)]
 #[serde(default)]
@@ -135,7 +140,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 121] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 122] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
@@ -146,6 +151,7 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 121] = [
     ("file.save_pdf", "Save as PDF…", Some("Cmd+E")),
     ("file.save_part_pdf", "Save a part as PDF…", None),
     ("file.save_all_parts", "Save all parts as PDF…", None),
+    ("score.check", "Check before printing…", None),
     ("file.print", "Print…", Some("Cmd+P")),
     ("edit.undo", "Undo", Some("Cmd+Z")),
     ("edit.redo", "Redo", Some("Cmd+Shift+Z")),

@@ -179,6 +179,13 @@ fn files_outside_the_folders_are_refused_and_a_page_can_be_seen() {
     assert!(s.call("export_pdf", json!({"path": "song.pdf"})).1, "a PDF is never replaced");
 
     assert!(s.call("export_parts", json!({"folder": outside.to_str().unwrap()})).1);
+    let (check, failed) = s.call("check_score", json!({}));
+    assert!(!failed && !check.to_string().contains("outside"), "{check}");
+    let (check, _) = s.call(
+        "check_score",
+        json!({"ranges": [{"instrument": "flute", "low": "C6", "high": "C7"}]}),
+    );
+    assert!(check.to_string().contains("outside"), "{check}");
     let (parts, failed) = s.call("export_parts", json!({}));
     assert!(!failed, "{parts}");
     assert!(s.call("export_parts", json!({})).1, "a part is never replaced");

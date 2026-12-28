@@ -74,6 +74,7 @@ pub struct Viewer {
     /// The semitones the score is about to be moved by.
     transposing: Option<(i8, Option<usize>)>,
     /// The part the "Save a part" dialog has chosen, while it is open.
+    pub(crate) check: Option<crate::check_window::CheckWindow>,
     exporting_part: Option<Option<usize>>,
     /// Why the last file did not open, until the person closes the dialog that says it.
     failed: Option<String>,
@@ -235,6 +236,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 info: None,
                 transposing: None,
                 exporting_part: None,
+                check: None,
                 failed: None,
                 printing: None,
                 paging: None,
@@ -470,6 +472,7 @@ impl Viewer {
             "file.save_pdf" => self.export(None),
             "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
             "file.save_all_parts" => self.export_all_parts(),
+            "score.check" => self.show_check(),
             "file.print" => self.show_print(),
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
             "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
@@ -1799,6 +1802,7 @@ impl eframe::App for Viewer {
         self.page_dialog(ui.ctx());
         self.transpose_dialog(ui.ctx());
         self.export_part_dialog(ui.ctx());
+        self.check_window(ui.ctx());
         self.failure_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());

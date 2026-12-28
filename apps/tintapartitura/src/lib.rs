@@ -7,7 +7,10 @@ use std::sync::{Arc, OnceLock};
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
 use craft_notation::CLEFS;
-use craft_notation::{ChangeKind, Clip, DirectionKind, EditError, Editor, Instrument, LineKind, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{
+    ChangeKind, Clip, DirectionKind, EditError, Editor, Finding, Instrument, LineKind, NoteRef, NoteValue, Pitch, PitchChange, Step,
+    usual_range,
+};
 use resvg::{tiny_skia, usvg};
 
 pub mod recovery;
@@ -1076,6 +1079,100 @@ impl Document {
         Ok(())
     }
 
+    /// What a player would stop at, in words, each with the place it is about. `ranges` holds
+    /// the instrument ranges the user changed.
+    pub fn check(&self, lang: Lang, ranges: &settings::Ranges) -> Vec<Issue> {
+        // As written, also while the score is shown at concert pitch.
+        let score = &self.editor.import().score;
+        let changed = |part: &craft_notation::Part| {
+            let own = ranges.get(Instrument::of(part)?.id)?;
+            let midi = |text: &str| Pitch::parse(text).and_then(|p| u8::try_from(p.midi()).ok());
+            Some((midi(&own[0])?, midi(&own[1])?))
+        };
+        let found = craft_notation::check(score, |_, part| changed(part).or_else(|| usual_range(part)));
+        let said = |text: &'static str, part: usize, measure: usize, note: &str| {
+            let part_name = score.parts.get(part).map_or("", |p| p.name.as_str());
+            let number = self.measure_number(part, measure);
+            craft_i18n::fmt(text::tr(lang, text), &[("part", part_name), ("measure", &number), ("note", note)])
+        };
+        let mut issues: Vec<(usize, Issue)> = found
+            .into_iter()
+            .map(|finding| {
+                let (text, note) = match finding {
+                    Finding::OutOfRange { note, pitch } => (
+                        said(
+                            "{part}, measure {measure}: {note} is outside the range",
+                            note.part,
+                            note.measure,
+                            &pitch_name(pitch),
+                        ),
+                        Some(note),
+                    ),
+                    Finding::Silent { first, last } => {
+                        let mut measures = self.measure_number(0, first);
+                        if last > first {
+                            measures = format!("{measures}–{}", self.measure_number(0, last));
+                        }
+                        (
+                            text::fill(lang, "Nobody plays: measure {measure}", "measure", &measures),
+                            self.first_in(0, first),
+                        )
+                    }
+                    Finding::Length { part, measure } => (
+                        said(
+                            "{part}, measure {measure}: the notes do not fill the time signature",
+                            part,
+                            measure,
+                            "",
+                        ),
+                        self.first_in(part, measure),
+                    ),
+                    Finding::Tie { note } => (
+                        said("{part}, measure {measure}: a tie has no other end", note.part, note.measure, ""),
+                        Some(note),
+                    ),
+                    Finding::Slur { note } => (
+                        said("{part}, measure {measure}: a slur has no other end", note.part, note.measure, ""),
+                        Some(note),
+                    ),
+                };
+                (finding.measure(), Issue { text, note })
+            })
+            .collect();
+        for (_, note) in craft_engrave::crowded(&self.pages) {
+            let text = said("{part}, measure {measure}: lettering overlaps", note.part, note.measure, "");
+            issues.push((note.measure, Issue { text, note: Some(note) }));
+        }
+        issues.sort_by_key(|issue| issue.0);
+        issues.into_iter().map(|issue| issue.1).collect()
+    }
+
+    fn measure_number(&self, part: usize, measure: usize) -> String {
+        let number = self
+            .editor
+            .import()
+            .score
+            .parts
+            .get(part)
+            .and_then(|p| p.measures.get(measure))
+            .map(|m| m.number.clone());
+        number.filter(|n| !n.is_empty()).unwrap_or_else(|| (measure + 1).to_string())
+    }
+
+    /// The parts whose instrument is known, one for each instrument: its id, the name of the
+    /// part and the usual range.
+    pub fn ranged_instruments(&self) -> Vec<(&'static str, String, [String; 2])> {
+        let mut found: Vec<(&'static str, String, [String; 2])> = Vec::new();
+        for part in &self.editor.import().score.parts {
+            let Some(instrument) = Instrument::of(part) else { continue };
+            let Some((low, high)) = instrument.range() else { continue };
+            if found.iter().all(|f| f.0 != instrument.id) {
+                found.push((instrument.id, part.name.clone(), [midi_name(low), midi_name(high)]));
+            }
+        }
+        found
+    }
+
     /// A file name for each part's own PDF, from the piece and the instrument: two
     /// instruments of one name are numbered.
     pub fn part_files(&self) -> Vec<String> {
@@ -1155,4 +1252,29 @@ fn file_name_part(text: &str) -> String {
         .take(60)
         .collect();
     cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_owned()
+}
+
+/// Something the check found, and the note to go to.
+pub struct Issue {
+    pub text: String,
+    pub note: Option<NoteRef>,
+}
+
+/// `C4`, `F♯5`, `B♭3`.
+fn pitch_name(pitch: Pitch) -> String {
+    let sign = match pitch.alter {
+        a if a >= 1.5 => "𝄪",
+        a if a >= 0.5 => "♯",
+        a if a <= -1.5 => "𝄫",
+        a if a <= -0.5 => "♭",
+        _ => "",
+    };
+    format!("{:?}{sign}{}", pitch.step, pitch.octave)
+}
+
+/// The name of a MIDI number, with a sharp where one is needed.
+fn midi_name(midi: u8) -> String {
+    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    let name = NAMES.get(usize::from(midi % 12)).copied().unwrap_or("C");
+    format!("{name}{}", i32::from(midi / 12) - 1)
 }

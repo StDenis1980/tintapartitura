@@ -49,6 +49,7 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("file.save_pdf", None, Some("Save as PDF…")),
             Item("file.save_part_pdf", None, Some("Save a part as PDF…")),
             Item("file.save_all_parts", None, Some("Save all parts as PDF…")),
+            Item("score.check", None, Some("Check before printing…")),
             Item("file.print", None, Some("Print…")),
             DIVIDER,
             Item("app.export_settings", None, Some("Export Settings…")),
@@ -202,6 +203,7 @@ impl Viewer {
             | "file.save_pdf"
             | "file.save_part_pdf"
             | "file.save_all_parts"
+            | "score.check"
             | "measure.add"
             | "measure.remove" => open.is_some(),
             "app.error_reports" => crate::tinta_report::available(),
