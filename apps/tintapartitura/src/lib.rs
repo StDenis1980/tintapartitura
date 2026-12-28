@@ -156,7 +156,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
     let text = match edit {
         EditError::Encoding => "only UTF-8 files can be edited",
         EditError::NoNote => "there is no such note",
-        EditError::MeterNotes => "the meter of a measure with notes cannot be changed",
+        EditError::MeterNotes => "a tuplet, repeat or double bar stands where the new bar lines would go",
         EditError::NothingToSlur => "there is no note to slur to",
         EditError::CannotAddPart => "an instrument cannot be added to this score",
         EditError::OnlyPart => "a score keeps at least one instrument",
