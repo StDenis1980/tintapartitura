@@ -21,6 +21,14 @@ const DYNAMICS: [(&str, &str); 6] = [
     ("note.dynamic_ff", "ff"),
 ];
 
+const MARKS: [(&str, &str); 5] = [
+    ("note.mark_staccato", "Staccato"),
+    ("note.mark_accent", "Accent"),
+    ("note.mark_tenuto", "Tenuto"),
+    ("note.mark_strong-accent", "Marcato"),
+    ("note.mark_fermata", "Fermata"),
+];
+
 /// The meters the panel offers.
 const METERS: [(u8, u8); 9] = [(2, 4), (3, 4), (4, 4), (5, 4), (2, 2), (3, 8), (6, 8), (9, 8), (12, 8)];
 
@@ -150,6 +158,13 @@ impl Viewer {
             {
                 command = Some("note.dot");
             }
+            ui.horizontal_wrapped(|ui| {
+                for (id, label) in MARKS {
+                    if (!name.rest || id == "note.mark_fermata") && ui.button(tr(lang, label)).clicked() {
+                        command = Some(id);
+                    }
+                }
+            });
             if !name.rest {
                 heading(ui, tr(lang, "Dynamics"));
                 ui.horizontal_wrapped(|ui| {

@@ -425,6 +425,12 @@ impl Document {
         self.laid_out_again()
     }
 
+    /// See [`Editor::toggle_mark`].
+    pub fn toggle_mark(&mut self, note: NoteRef, mark: &str) -> Result<(), Error> {
+        self.editor.toggle_mark(note, mark)?;
+        self.laid_out_again()
+    }
+
     /// See [`Editor::write_rest`].
     pub fn write_rest(&mut self, note: NoteRef, length: Option<(NoteValue, u8)>) -> Result<(), Error> {
         self.editor.write_rest(note, length)?;

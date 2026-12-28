@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, delete_note, slur, unslur, set_dynamic, set_lyric, set_chord_symbol, set_key, \
+write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, set_dynamic, set_lyric, set_chord_symbol, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -270,6 +270,13 @@ impl Partitura {
     fn slur(&mut self, args: &Value, on: bool) -> Result<Value, String> {
         let at = note_at(args)?;
         Ok(self.edit(at, |d| if on { d.slur(at) } else { d.unslur(at) })?.1)
+    }
+
+    fn toggle_mark(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let mark = args.get("mark").and_then(Value::as_str).ok_or("`mark` is a string")?;
+        short(mark, MAX_MARK, "mark")?;
+        Ok(self.edit(at, |d| d.toggle_mark(at, mark))?.1)
     }
 
     fn set_dynamic(&mut self, args: &Value) -> Result<Value, String> {
@@ -756,6 +763,16 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "toggle_mark",
+                "Put or take a mark",
+                "Puts staccato, accent, tenuto, strong-accent (marcato) or fermata on the note or chord, or takes it away if it is there.",
+                object(
+                    note_props(json!({"mark": {"type": "string", "enum": craft_notation::MARKS}})),
+                    &["part", "measure", "note", "mark"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "set_dynamic",
                 "Put a dynamic mark",
                 "Puts a dynamic (pp to ff) under the note; an empty or left-out `mark`, or the mark that is there, takes it away.",
@@ -892,6 +909,7 @@ impl Tools for Partitura {
             "remove_last_measure" => self.measures(false),
             "slur" => self.slur(args, true),
             "unslur" => self.slur(args, false),
+            "toggle_mark" => self.toggle_mark(args),
             "set_dynamic" => self.set_dynamic(args),
             "set_lyric" => self.set_lyric(args),
             "set_chord_symbol" => self.set_chord_symbol(args),

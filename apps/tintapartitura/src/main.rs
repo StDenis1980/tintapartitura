@@ -3,7 +3,7 @@
 //! `tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT` changes notes. The three
 //! places count from 1, a rest counted as a note. `WHAT` is `step:N`, `half:N` or `octave:N` (how
 //! far up, negative down), `write:A`…`write:G`, `length:1|2|4|8|16|32` with `.` for a dot, or
-//! `chord:A`…`chord:G`, `tie`, `slur`, `unslur`, `rest`, `triplet`, `delete`,
+//! `chord:A`…`chord:G`, `tie`, `slur`, `unslur`, `mark:…`, `rest`, `triplet`, `delete`,
 //! `lyric:SYLLABLE`, `chordsym:NAME`, `dynamic:pp`…`dynamic:ff` or `dynamic:none`, `key:SHARPS` or `meter:3/4` from that measure on. `--add-measures N` and `--remove-measures N` change the length at the end.
 //! `tintapartitura --new OUT [--instrument ID]… [--title T] [--composer C] [--key SHARPS]
 //! [--time 3/4] [--measures N]` writes an empty score; flats are a negative key.
@@ -46,6 +46,7 @@ fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> 
 enum Change {
     Slur,
     Unslur,
+    Mark(String),
     Key(i8),
     Meter(u8, u8),
     Dynamic(Option<String>),
@@ -95,6 +96,8 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
         Change::Slur
     } else if kind == "unslur" {
         Change::Unslur
+    } else if kind == "mark" {
+        Change::Mark(fields.next()?.to_string())
     } else {
         let value = fields.next()?;
         let by = || value.parse::<i8>().ok();
@@ -202,6 +205,7 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Triplet => document.triplet(note),
                     Change::Slur => document.slur(note),
                     Change::Unslur => document.unslur(note),
+                    Change::Mark(mark) => document.toggle_mark(note, &mark),
                     Change::Key(fifths) => document.set_key(note, fifths),
                     Change::Meter(beats, unit) => document.set_meter(note.measure, beats, unit),
                     Change::Dynamic(mark) => document.set_dynamic(note, mark.as_deref()),
@@ -243,7 +247,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

@@ -78,6 +78,12 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.lyric", None, Some("Lyrics")),
             Item("note.chord_symbol", None, Some("Chord symbol")),
             DIVIDER,
+            Item("note.mark_staccato", None, Some("Staccato")),
+            Item("note.mark_accent", None, Some("Accent")),
+            Item("note.mark_tenuto", None, Some("Tenuto")),
+            Item("note.mark_strong-accent", None, Some("Marcato")),
+            Item("note.mark_fermata", None, Some("Fermata")),
+            DIVIDER,
             Item("note.dynamic_pp", None, Some("pp")),
             Item("note.dynamic_p", None, Some("p")),
             Item("note.dynamic_mp", None, Some("mp")),
@@ -153,6 +159,9 @@ impl Viewer {
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
             "note.tie" | "note.lyric" | "note.slur" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
+            // A rest can be held, but takes no other mark.
+            "note.mark_fermata" => note.is_some(),
+            _ if command.starts_with("note.mark_") => note.is_some_and(|n| !n.rest),
             _ if command.starts_with("note.") => note.is_some(),
             _ => true,
         }

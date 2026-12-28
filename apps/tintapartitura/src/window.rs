@@ -333,6 +333,13 @@ impl Viewer {
                     self.edited(result);
                 }
             }
+            _ if command.starts_with("note.mark_") => {
+                if let Some(note) = self.selected {
+                    let mark = command.trim_start_matches("note.mark_");
+                    let result = self.document.as_mut().map(|d| d.toggle_mark(note, mark));
+                    self.edited(result);
+                }
+            }
             _ if command.starts_with("note.dynamic_") => {
                 if let Some(note) = self.selected {
                     let mark = command.trim_start_matches("note.dynamic_");
