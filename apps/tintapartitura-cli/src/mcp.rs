@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, set_dynamic, set_lyric, set_chord_symbol, set_key, \
+write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, copy_measure, set_dynamic, set_lyric, set_chord_symbol, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -292,6 +292,21 @@ impl Partitura {
         let at = note_at(args)?;
         let forward = args.get("start").and_then(Value::as_bool).ok_or("`start` is true or false")?;
         Ok(self.edit(at, |d| d.toggle_repeat(at.measure, forward))?.1)
+    }
+
+    fn copy_measure(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let from = args
+            .get("from_measure")
+            .and_then(Value::as_u64)
+            .and_then(|m| usize::try_from(m).ok()?.checked_sub(1));
+        let from = from.ok_or("`from_measure` is a number from 1")?;
+        Ok(self
+            .edit(at, |d| {
+                d.copy_measure(at.part, from)
+                    .and_then(|clip| d.paste_measure(at.part, at.measure, &clip))
+            })?
+            .1)
     }
 
     fn set_dynamic(&mut self, args: &Value) -> Result<Value, String> {
@@ -808,6 +823,16 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "copy_measure",
+                "Copy a measure",
+                "Puts the music of `from_measure` of the same part in place of what the measure of the note holds.",
+                object(
+                    note_props(json!({"from_measure": {"type": "integer", "minimum": 1}})),
+                    &["part", "measure", "note", "from_measure"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "set_dynamic",
                 "Put a dynamic mark",
                 "Puts a dynamic (pp to ff) under the note; an empty or left-out `mark`, or the mark that is there, takes it away.",
@@ -947,6 +972,7 @@ impl Tools for Partitura {
             "toggle_mark" => self.toggle_mark(args),
             "toggle_hairpin" => self.toggle_hairpin(args),
             "toggle_repeat" => self.toggle_repeat(args),
+            "copy_measure" => self.copy_measure(args),
             "set_dynamic" => self.set_dynamic(args),
             "set_lyric" => self.set_lyric(args),
             "set_chord_symbol" => self.set_chord_symbol(args),

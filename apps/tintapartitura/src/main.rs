@@ -46,6 +46,7 @@ fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> 
 enum Change {
     Slur,
     Unslur,
+    Paste(usize),
     Hairpin(bool),
     Repeat(bool),
     Mark(String),
@@ -100,6 +101,9 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
         Change::Hairpin(kind == "crescendo")
     } else if kind == "repeat" {
         Change::Repeat(fields.next()? == "start")
+    } else if kind == "paste" {
+        // The measure to copy here, in the same part, counted from 1.
+        Change::Paste(fields.next()?.parse::<usize>().ok()?.checked_sub(1)?)
     } else if kind == "unslur" {
         Change::Unslur
     } else if kind == "mark" {
@@ -211,6 +215,9 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Triplet => document.triplet(note),
                     Change::Slur => document.slur(note),
                     Change::Unslur => document.unslur(note),
+                    Change::Paste(from) => document
+                        .copy_measure(note.part, from)
+                        .and_then(|clip| document.paste_measure(note.part, note.measure, &clip)),
                     Change::Hairpin(crescendo) => document.toggle_hairpin(note, crescendo),
                     Change::Repeat(forward) => document.toggle_repeat(note.measure, forward),
                     Change::Mark(mark) => document.toggle_mark(note, &mark),
@@ -255,7 +262,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, paste:MEASURE, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 
 use craft_keymap::{CommandRef, Keymap};
-use craft_notation::{NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{Clip, NoteRef, NoteValue, PitchChange, Step};
 use craft_settings::SettingsStore;
 use eframe::egui;
 
@@ -36,6 +36,8 @@ pub struct Viewer {
     /// Where the open score was read from, and where Save writes.
     pub path: Option<PathBuf>,
     pub selected: Option<NoteRef>,
+    /// The measure last copied.
+    pub clip: Option<Clip>,
     /// The selected note has just been written, so the next letter goes to the one after it.
     typed: bool,
     /// The length notes are written with while typing goes on.
@@ -140,6 +142,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 document: None,
                 path: None,
                 selected: None,
+                clip: None,
                 typed: false,
                 pen: None,
                 reveal: false,
@@ -271,6 +274,26 @@ impl Viewer {
             }
             "edit.undo" => self.history(false),
             "edit.redo" => self.history(true),
+            "edit.copy" => {
+                if let (Some(note), Some(document)) = (self.selected, &self.document) {
+                    match document.copy_measure(note.part, note.measure) {
+                        Ok(clip) => {
+                            self.clip = Some(clip);
+                            // The system reports a paste only when its clipboard holds text.
+                            ctx.copy_text(tr(self.lang, "Measure").to_owned());
+                        }
+                        Err(error) => {
+                            self.edited(Some(Err(error)));
+                        }
+                    }
+                }
+            }
+            "edit.paste" => {
+                if let (Some(note), Some(clip)) = (self.selected, self.clip.clone()) {
+                    let result = self.document.as_mut().map(|d| d.paste_measure(note.part, note.measure, &clip));
+                    self.edited(result);
+                }
+            }
             "note.first" => {
                 if let Some(note) = self.document.as_ref().and_then(|d| d.first_in(0, 0)) {
                     self.reveal = true;
@@ -406,14 +429,20 @@ impl Viewer {
         let platform = self.keymap.platform();
         ui.input_mut(|input| {
             for (index, event) in input.events.iter().enumerate() {
-                let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } = event
-                else {
-                    continue;
+                // The system's copy, cut and paste arrive as events of their own, in place of
+                // their keys.
+                let command = egui::Modifiers::COMMAND;
+                let (key, modifiers) = match event {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => (*key, *modifiers),
+                    egui::Event::Copy => (egui::Key::C, command),
+                    egui::Event::Cut => (egui::Key::X, command),
+                    egui::Event::Paste(_) => (egui::Key::V, command),
+                    _ => continue,
                 };
                 let found = COMMANDS.iter().find(|(id, ..)| {
                     // Arrows scroll the pages until a note is chosen.
@@ -423,7 +452,7 @@ impl Viewer {
                     self.keymap
                         .bindings(&CommandRef::new(*id))
                         .iter()
-                        .any(|binding| craft_keymap::egui::matches(&binding.trigger.chord, *key, modifiers, platform))
+                        .any(|binding| craft_keymap::egui::matches(&binding.trigger.chord, key, &modifiers, platform))
                 });
                 if let Some(&(id, ..)) = found {
                     input.events.remove(index);

@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
-use craft_notation::{ChangeKind, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{ChangeKind, Clip, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod settings;
@@ -145,6 +145,8 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::NoTriplet => "a triplet cannot be made of this note",
         EditError::TripletInUse => "a triplet with notes after its first one stays",
         EditError::UnknownChord => "that is not a chord symbol this program knows",
+        EditError::ClipMeter => "the measure copied has another time signature",
+        EditError::ClipStaves => "the measure copied has another number of staves",
         _ => return error.to_string(),
     };
     text::tr(lang, text).to_owned()
@@ -440,6 +442,17 @@ impl Document {
     /// See [`Editor::toggle_repeat`].
     pub fn toggle_repeat(&mut self, measure: usize, forward: bool) -> Result<(), Error> {
         self.editor.toggle_repeat(measure, forward)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::copy_measure`].
+    pub fn copy_measure(&self, part: usize, measure: usize) -> Result<Clip, Error> {
+        Ok(self.editor.copy_measure(part, measure)?)
+    }
+
+    /// See [`Editor::paste_measure`].
+    pub fn paste_measure(&mut self, part: usize, measure: usize, clip: &Clip) -> Result<(), Error> {
+        self.editor.paste_measure(part, measure, clip)?;
         self.laid_out_again()
     }
 

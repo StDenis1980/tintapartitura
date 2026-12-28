@@ -52,6 +52,8 @@ fn items(tab: Tab) -> &'static [Item] {
         Tab::Home => &[
             Item("edit.undo", None, Some("Undo")),
             Item("edit.redo", None, Some("Redo")),
+            Item("edit.copy", None, Some("Copy measure")),
+            Item("edit.paste", None, Some("Paste measure")),
             DIVIDER,
             Item("note.length_1", Some('\u{E1D2}'), None),
             Item("note.length_2", Some('\u{E1D3}'), None),
@@ -157,6 +159,8 @@ impl Viewer {
         match command {
             "edit.undo" => open.is_some_and(|d| d.can_undo()),
             "edit.redo" => open.is_some_and(|d| d.can_redo()),
+            "edit.copy" => note.is_some(),
+            "edit.paste" => note.is_some() && self.clip.is_some(),
             "file.save" => open.is_some_and(|d| d.is_modified()),
             "file.save_as" | "file.save_pdf" | "measure.add" | "measure.remove" => open.is_some(),
             "app.error_reports" => crate::tinta_report::available(),
