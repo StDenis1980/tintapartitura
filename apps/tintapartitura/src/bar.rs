@@ -113,6 +113,8 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("measure.ending_1", None, Some("First ending")),
             Item("measure.ending_2", None, Some("Second ending")),
             Item("measure.rehearsal", None, Some("Rehearsal mark")),
+            Item("measure.letters_every_8", None, Some("Letters every 8 measures")),
+            Item("measure.letters_at_double_bars", None, Some("Letters after double bars")),
             Item("measure.double_bar", None, Some("Double bar")),
             Item("measure.segno", None, Some("Segno")),
             Item("measure.coda", None, Some("Coda")),
@@ -222,6 +224,8 @@ impl Viewer {
             | "measure.ending_1"
             | "measure.ending_2"
             | "measure.rehearsal"
+            | "measure.letters_every_8"
+            | "measure.letters_at_double_bars"
             | "measure.double_bar"
             | "measure.segno"
             | "measure.coda" => note.is_some(),

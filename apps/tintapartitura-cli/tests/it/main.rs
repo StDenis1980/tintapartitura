@@ -192,6 +192,8 @@ fn files_outside_the_folders_are_refused_and_a_page_can_be_seen() {
         json!({"path": "band.musicxml", "measures": 3, "title": "Next"}),
     );
     assert!(!failed && made.to_string().contains("Next"), "{made}");
+    let (placed, failed) = s.call("letter_rehearsals", json!({"every": 2}));
+    assert!(!failed && placed.to_string().contains("placed"), "{placed}");
     let (parts, failed) = s.call("export_parts", json!({}));
     assert!(!failed, "{parts}");
     assert!(s.call("export_parts", json!({})).1, "a part is never replaced");

@@ -476,6 +476,8 @@ impl Viewer {
             "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
             "file.save_all_parts" => self.export_all_parts(),
             "score.check" => self.show_check(),
+            "measure.letters_every_8" => self.letter_rehearsals(Some(8)),
+            "measure.letters_at_double_bars" => self.letter_rehearsals(None),
             "file.save_template" => self.naming_template = self.document.as_ref().map(|d| d.title.clone()),
             "file.print" => self.show_print(),
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
@@ -963,6 +965,21 @@ impl Viewer {
                     }
                 }
             }
+        }
+    }
+
+    fn letter_rehearsals(&mut self, every: Option<u32>) {
+        match self.document.as_mut().map(|d| d.letter_rehearsals(every)) {
+            Some(Ok(0)) => {
+                let why = if every.is_some() {
+                    "The score is too short for that."
+                } else {
+                    "The score has no double bar lines."
+                };
+                self.message = tr(self.lang, why).to_owned();
+            }
+            Some(result) => self.edited(Some(result.map(drop))),
+            None => {}
         }
     }
 

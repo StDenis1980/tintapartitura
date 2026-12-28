@@ -505,6 +505,13 @@ impl Document {
         self.editor.rehearsal(measure)
     }
 
+    /// See [`Editor::letter_rehearsals`].
+    pub fn letter_rehearsals(&mut self, every: Option<u32>) -> Result<usize, Error> {
+        let placed = self.editor.letter_rehearsals(every)?;
+        self.laid_out_again()?;
+        Ok(placed)
+    }
+
     /// The letter a new rehearsal mark at the measure would have: the one after those before it.
     pub fn next_rehearsal(&self, measure: usize) -> String {
         let marked = |m: &&craft_notation::Measure| {

@@ -65,6 +65,7 @@ comes with the window's control channel.
 | `render_page` | A PNG of a page as it is now |
 | `new_from_template` | A new empty score for the players of a template or another score |
 | `save_template` | The players, key, time signature and page, without music |
+| `letter_rehearsals` | Rehearsal letters every so many measures, or after double bars |
 | `check_score` | What a player would stop at before printing: range, gaps, ties, overlaps |
 | `export_parts` | every instrument's part as its own PDF in a write folder |
 | `export_parts` | Every instrument's part as its own PDF in a write folder |

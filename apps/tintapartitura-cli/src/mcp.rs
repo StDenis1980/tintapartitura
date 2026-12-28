@@ -356,6 +356,26 @@ impl Partitura {
         Ok(self.edit(at, |d| d.toggle_ending(at.measure, last, number))?.1)
     }
 
+    fn letter_rehearsals(&mut self, args: &Value) -> Result<Value, String> {
+        let every = match args.get("every") {
+            Some(_) => Some(
+                int(args, "every")
+                    .and_then(|n| u32::try_from(n).ok())
+                    .filter(|n| *n > 0)
+                    .ok_or("`every` is a number of measures")?,
+            ),
+            None => None,
+        };
+        let at = NoteRef {
+            part: 0,
+            measure: 0,
+            note: 0,
+        };
+        let mut placed = 0;
+        self.edit(at, |d| d.letter_rehearsals(every).map(|n| placed = n))?;
+        Ok(json!({"placed": placed}))
+    }
+
     fn set_rehearsal(&mut self, args: &Value) -> Result<Value, String> {
         let measure = place(args, "measure")?;
         let text = args.get("text").and_then(Value::as_str).ok_or("`text` is missing")?;
@@ -1139,6 +1159,13 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "letter_rehearsals",
+                "Place rehearsal letters",
+                "Replaces the rehearsal marks with A, B, C… every `every` measures (a pickup is not counted), or without it after each double bar line.",
+                object(json!({"every": {"type": "integer", "minimum": 1, "maximum": 2000}}), &[]),
+                Effect::Edits,
+            ),
+            tool(
                 "set_rehearsal",
                 "Set a rehearsal mark",
                 "Boxes a letter or number over the start of `measure`; empty text takes it away.",
@@ -1427,6 +1454,7 @@ impl Tools for Partitura {
             "toggle_sign" => self.toggle_sign(args),
             "toggle_ending" => self.toggle_ending(args),
             "set_rehearsal" => self.set_rehearsal(args),
+            "letter_rehearsals" => self.letter_rehearsals(args),
             "copy_measures" => self.copy_measures(args),
             "set_dynamic" => self.set_dynamic(args),
             "set_lyric" => self.set_lyric(args),
