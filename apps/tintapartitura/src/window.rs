@@ -74,6 +74,8 @@ pub struct Viewer {
     transposing: Option<(i8, Option<usize>)>,
     /// The part the "Save a part" dialog has chosen, while it is open.
     exporting_part: Option<Option<usize>>,
+    /// Why the last file did not open, until the person closes the dialog that says it.
+    failed: Option<String>,
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
     pub sent: Option<mpsc::Receiver<Result<(), String>>>,
@@ -201,6 +203,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 info: None,
                 transposing: None,
                 exporting_part: None,
+                failed: None,
                 printing: None,
                 sent: None,
             };
@@ -564,7 +567,26 @@ impl Viewer {
                 self.as_chosen();
                 self.redraw();
             }
-            Err(error) => self.message = fill(self.lang, "Could not open the file: {error}", "error", &error.to_string()),
+            Err(error) => {
+                self.message = fill(self.lang, "Could not open the file: {error}", "error", &error.to_string());
+                // Said in a window of its own: a line at the foot is easy to miss.
+                self.failed = Some(self.message.clone());
+            }
+        }
+    }
+
+    fn failure_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some(text) = &self.failed else { return };
+        let mut close = false;
+        let response = egui::Modal::new(egui::Id::unique("could not open")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.label(text);
+            close = ui.button(tr(lang, "Close")).clicked();
+            close |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if close || response.should_close() {
+            self.failed = None;
         }
     }
 
@@ -1260,6 +1282,7 @@ impl Viewer {
             || self.info.is_some()
             || self.transposing.is_some()
             || self.exporting_part.is_some()
+            || self.failed.is_some()
             || self.asking.is_some()
             || self.words.is_some()
             // An open list or menu takes the arrows.
@@ -1472,6 +1495,7 @@ impl eframe::App for Viewer {
         self.info_dialog(ui.ctx());
         self.transpose_dialog(ui.ctx());
         self.export_part_dialog(ui.ctx());
+        self.failure_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
