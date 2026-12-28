@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, toggle_grace, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, toggle_break, toggle_double_bar, toggle_sign, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_page, set_key, \
+write_rest, set_length, triplet, toggle_grace, second_voice, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, toggle_break, toggle_double_bar, toggle_sign, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_page, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -265,6 +265,16 @@ impl Partitura {
             .map_or(Ok(3), u32::try_from)
             .map_err(|_| "`notes` is 3, 5 or 6")?;
         Ok(self.edit(at, |d| d.tuplet(at, actual))?.1)
+    }
+
+    fn second_voice(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let mut chosen = at;
+        let mut shown = self.edit(at, |d| d.toggle_voice(at).map(|new| chosen = new))?.1;
+        if let Some(fields) = shown.as_object_mut() {
+            fields.insert("chosen_note".into(), json!(chosen.note + 1));
+        }
+        Ok(shown)
     }
 
     fn toggle_grace(&mut self, args: &Value) -> Result<Value, String> {
@@ -913,6 +923,13 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "second_voice",
+                "Add, go to or take away a second voice",
+                "Gives the staff of the note a second voice in its measure, as a rest to write over, and says its `chosen_note`; where there is one, goes to it; on a second voice that holds only rests, takes it away.",
+                object(note_props(json!({})), &["part", "measure", "note"]),
+                Effect::Edits,
+            ),
+            tool(
                 "toggle_grace",
                 "Put or take a grace note",
                 "Puts a small grace note a step above before the note, or takes away the grace notes that stand there.",
@@ -1254,6 +1271,7 @@ impl Tools for Partitura {
             "set_length" => self.set_length(args),
             "triplet" => self.triplet(args),
             "toggle_grace" => self.toggle_grace(args),
+            "second_voice" => self.second_voice(args),
             "delete_note" => self.delete_note(args),
             "append_measure" => self.measures(true),
             "remove_last_measure" => self.measures(false),

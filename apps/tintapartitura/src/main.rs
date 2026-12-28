@@ -86,6 +86,7 @@ enum Change {
     Rest,
     Tuplet(u32),
     Grace,
+    SecondVoice,
 }
 
 fn letter(text: &str) -> Option<Step> {
@@ -122,6 +123,8 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
         Change::Tuplet(fields.next()?.parse().ok()?)
     } else if kind == "grace" {
         Change::Grace
+    } else if kind == "second-voice" {
+        Change::SecondVoice
     } else if kind == "slur" {
         Change::Slur
     } else if kind == "crescendo" || kind == "diminuendo" {
@@ -285,6 +288,7 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Rest => document.write_rest(note, None),
                     Change::Tuplet(actual) => document.tuplet(note, actual),
                     Change::Grace => document.toggle_grace(note).map(|_| ()),
+                    Change::SecondVoice => document.toggle_voice(note).map(|_| ()),
                     Change::Slur => document.slur(note),
                     Change::Unslur => document.unslur(note),
                     Change::Paste(first, last) => document
@@ -339,7 +343,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

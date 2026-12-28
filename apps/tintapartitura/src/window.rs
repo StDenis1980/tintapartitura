@@ -416,9 +416,14 @@ impl Viewer {
             "note.triplet" => self.tuplet(3),
             "note.quintuplet" => self.tuplet(5),
             "note.sextuplet" => self.tuplet(6),
-            "note.grace" => {
+            "note.grace" | "note.second_voice" => {
                 if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
-                    match document.toggle_grace(note) {
+                    let done = if command == "note.grace" {
+                        document.toggle_grace(note)
+                    } else {
+                        document.toggle_voice(note)
+                    };
+                    match done {
                         Ok(at) => {
                             self.edited(Some(Ok(())));
                             self.select(Some(at));

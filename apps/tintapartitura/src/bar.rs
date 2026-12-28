@@ -79,6 +79,7 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.quintuplet", None, Some("Quintuplet")),
             Item("note.sextuplet", None, Some("Sextuplet")),
             Item("note.grace", None, Some("Grace note")),
+            Item("note.second_voice", None, Some("Second voice")),
             Item("note.delete", None, Some("Delete note")),
             DIVIDER,
             Item("note.slur", None, Some("Slur")),

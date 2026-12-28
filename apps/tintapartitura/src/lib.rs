@@ -654,6 +654,13 @@ impl Document {
         Ok(at)
     }
 
+    /// See [`Editor::toggle_voice`].
+    pub fn toggle_voice(&mut self, note: NoteRef) -> Result<NoteRef, Error> {
+        let at = self.editor.toggle_voice(note)?;
+        self.laid_out_again()?;
+        Ok(at)
+    }
+
     pub fn delete(&mut self, note: NoteRef) -> Result<(), Error> {
         self.editor.delete(note)?;
         self.laid_out_again()
