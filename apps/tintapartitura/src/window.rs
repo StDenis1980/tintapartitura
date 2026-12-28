@@ -1001,7 +1001,7 @@ impl Viewer {
                 }
             }
             ui.separator();
-            for (command, sign) in [("note.delete", "✕"), ("note.rest", "0")] {
+            for (command, sign) in [("note.delete", "×"), ("note.rest", "0")] {
                 let name = self.name_of_command(command);
                 let button = egui::Button::new(sign).min_size(egui::vec2(36.0, 32.0));
                 let enabled = self.selected.is_some();

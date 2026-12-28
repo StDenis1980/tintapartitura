@@ -158,7 +158,7 @@ impl NewScoreDialog {
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &tip));
                     response.clicked()
                 };
-                if button(ui, true, "✕", "Remove {name}") {
+                if button(ui, true, "×", "Remove {name}") {
                     remove = Some(i);
                 }
                 if button(ui, i > 0, "⏶", "Move {name} up") {

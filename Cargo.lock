@@ -5311,6 +5311,7 @@ dependencies = [
  "craft-print",
  "craft-settings",
  "eframe",
+ "egui",
  "fmv-macos-events",
  "getrandom 0.4.4",
  "log",

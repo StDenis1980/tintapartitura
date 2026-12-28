@@ -139,6 +139,10 @@ pub fn add_music_font(ctx: &egui::Context) {
     });
     fonts.font_data.insert(MUSIC.into(), font.into());
     fonts.families.insert(egui::FontFamily::Name(MUSIC.into()), vec![MUSIC.into()]);
+    // The text fonts have no flats or sharps.
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts.families.entry(family).or_default().push(MUSIC.into());
+    }
     ctx.set_fonts(fonts);
 }
 
@@ -396,6 +400,23 @@ impl Viewer {
             }
         } else if !response.should_close() {
             self.search = Some(search);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_sign_the_window_writes_has_a_glyph() {
+        let ctx = egui::Context::default();
+        add_music_font(&ctx);
+        let mut output = ctx.run_ui(Default::default(), |_| {});
+        output.textures_delta.clear();
+        let font = egui::FontId::proportional(14.0);
+        for sign in "♭♯𝄫𝄪×−⚠⏶⏷".chars() {
+            assert!(ctx.fonts_mut(|fonts| fonts.has_glyph(&font, sign)), "no glyph for {sign}");
         }
     }
 }
