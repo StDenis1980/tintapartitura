@@ -384,8 +384,8 @@ impl Document {
     }
 
     /// See [`Editor::transpose`].
-    pub fn transpose(&mut self, semitones: i8) -> Result<(), Error> {
-        self.editor.transpose(semitones)?;
+    pub fn transpose(&mut self, semitones: i8, part: Option<usize>) -> Result<(), Error> {
+        self.editor.transpose(semitones, part)?;
         self.laid_out_again()
     }
 

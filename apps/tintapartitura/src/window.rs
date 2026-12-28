@@ -71,7 +71,7 @@ pub struct Viewer {
     /// The title and composer being changed.
     info: Option<(String, String)>,
     /// The semitones the score is about to be moved by.
-    transposing: Option<i8>,
+    transposing: Option<(i8, Option<usize>)>,
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
     pub sent: Option<mpsc::Receiver<Result<(), String>>>,
@@ -266,7 +266,7 @@ impl Viewer {
     pub fn run(&mut self, ctx: &egui::Context, command: &str) {
         match command {
             "file.new" => self.new_score = Some(NewScoreDialog::default()),
-            "score.transpose" => self.transposing = Some(2),
+            "score.transpose" => self.transposing = Some((2, None)),
             "score.info" => {
                 self.info = self
                     .document
@@ -547,11 +547,34 @@ impl Viewer {
 
     fn transpose_dialog(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
-        let Some(semitones) = &mut self.transposing else { return };
+        let Some((semitones, part)) = &mut self.transposing else { return };
+        let names: Vec<String> = self
+            .document
+            .as_ref()
+            .map(|d| d.score().parts.iter().map(|p| p.name.clone()).collect())
+            .unwrap_or_default();
         let (mut done, mut cancel) = (false, false);
         let response = egui::Modal::new(egui::Id::unique("transpose")).show(ctx, |ui| {
             ui.set_width(340.0);
             ui.heading(tr(lang, "Transpose"));
+            if names.len() > 1 {
+                ui.horizontal(|ui| {
+                    let label = ui.label(tr(lang, "Part"));
+                    let shown = part
+                        .and_then(|i| names.get(i))
+                        .map_or_else(|| tr(lang, "All parts").to_owned(), Clone::clone);
+                    egui::ComboBox::from_id_salt("transposed part")
+                        .selected_text(shown)
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(part, None, tr(lang, "All parts"));
+                            for (i, name) in names.iter().enumerate() {
+                                ui.selectable_value(part, Some(i), name);
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id);
+                });
+            }
             ui.horizontal(|ui| {
                 let label = ui.label(tr(lang, "Semitones"));
                 ui.add(egui::DragValue::new(semitones).range(-12..=12)).labelled_by(label.id);
@@ -564,8 +587,8 @@ impl Viewer {
             done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
         });
         if done {
-            if let Some(semitones) = self.transposing.take() {
-                let result = self.document.as_mut().map(|d| d.transpose(semitones));
+            if let Some((semitones, part)) = self.transposing.take() {
+                let result = self.document.as_mut().map(|d| d.transpose(semitones, part));
                 self.edited(result);
             }
         } else if cancel || response.should_close() {

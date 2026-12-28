@@ -46,7 +46,7 @@ comes with the window's control channel.
 | `set_text`, `set_tempo` | Words or a tempo mark over a note |
 | `insert_measure`, `delete_measure` | A measure in the middle, in every part |
 | `set_clef`, `set_pickup` | A clef from a measure on; a pickup before the first full measure |
-| `transpose` | The whole score up or down, keys and chord symbols too |
+| `transpose` | The whole score, or one `part`, up or down, keys and chord symbols too |
 | `set_score_info` | The title and the composer |
 | `copy_measures` | Puts the music of other measures in place of these |
 | `toggle_hairpin`, `toggle_repeat` | Puts or takes a crescendo or diminuendo; the start or end of a repeat |

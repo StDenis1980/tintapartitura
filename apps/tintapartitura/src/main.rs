@@ -49,6 +49,7 @@ enum Change {
     Text(String),
     Tempo(String),
     Transpose(i8),
+    TransposePart(i8),
     Title(String),
     Composer(String),
     Pickup(u8),
@@ -145,6 +146,7 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "text" => Change::Text(value.to_owned()),
             "tempo" => Change::Tempo(value.to_owned()),
             "transpose" => Change::Transpose(value.parse().ok()?),
+            "transpose-part" => Change::TransposePart(value.parse().ok()?),
             "title" => Change::Title(value.to_owned()),
             "composer" => Change::Composer(value.to_owned()),
             "pickup" => Change::Pickup(value.parse().ok()?),
@@ -236,7 +238,8 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::ChordSymbol(text) => document.set_chord_symbol(note, &text),
                     Change::Text(text) => document.set_text_above(note, &text),
                     Change::Tempo(text) => document.set_tempo(note, &text),
-                    Change::Transpose(semitones) => document.transpose(semitones),
+                    Change::Transpose(semitones) => document.transpose(semitones, None),
+                    Change::TransposePart(semitones) => document.transpose(semitones, Some(note.part)),
                     Change::Title(text) => document.set_title(&text),
                     Change::Composer(text) => document.set_composer(&text),
                     Change::Pickup(beats) => document.set_pickup(beats),
@@ -294,7 +297,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, title:TEXT, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

@@ -425,12 +425,13 @@ impl Partitura {
         let semitones = int(args, "semitones")
             .and_then(|n| i8::try_from(n).ok())
             .ok_or("`semitones` is a whole number, -24 to 24")?;
+        let part = args.get("part").map(|_| place(args, "part")).transpose()?;
         let at = NoteRef {
-            part: 0,
+            part: part.unwrap_or(0),
             measure: 0,
             note: 0,
         };
-        Ok(self.edit(at, |d| d.transpose(semitones))?.1)
+        Ok(self.edit(at, |d| d.transpose(semitones, part))?.1)
     }
 
     fn set_key(&mut self, args: &Value) -> Result<Value, String> {
@@ -1017,9 +1018,9 @@ impl Tools for Partitura {
             tool(
                 "transpose",
                 "Transpose the score",
-                "Moves every part, key and chord symbol up (or down, negative) by `semitones`.",
+                "Moves every part, key and chord symbol up (or down, negative) by `semitones`; with `part`, that part alone.",
                 object(
-                    json!({"semitones": {"type": "integer", "minimum": -24, "maximum": 24}}),
+                    json!({"semitones": {"type": "integer", "minimum": -24, "maximum": 24}, "part": {"type": "integer", "minimum": 1}}),
                     &["semitones"],
                 ),
                 Effect::Edits,
