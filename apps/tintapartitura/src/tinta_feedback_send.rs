@@ -126,7 +126,10 @@ pub fn body(d: &Draft, locale: &str) -> Value {
 /// The technical details a feedback carries when the person ticks them. This app keeps no
 /// technical log, so there are no log lines.
 fn diagnostics() -> Value {
-    json!({ "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH) })
+    json!({
+        "os": format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        "commit": env!("TINTA_COMMIT"),
+    })
 }
 
 /// POST JSON; the status and the reply (`null` when it isn't JSON), or `None` when the server
