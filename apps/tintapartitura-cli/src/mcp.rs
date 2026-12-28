@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_key, \
+write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, toggle_ending, set_rehearsal, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -292,6 +292,21 @@ impl Partitura {
         let at = note_at(args)?;
         let forward = args.get("start").and_then(Value::as_bool).ok_or("`start` is true or false")?;
         Ok(self.edit(at, |d| d.toggle_repeat(at.measure, forward))?.1)
+    }
+
+    fn toggle_ending(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let number = int(args, "number").and_then(|n| u8::try_from(n).ok()).ok_or("`number` is 1 or 2")?;
+        let last = args.get("last").map(|_| place(args, "last")).transpose()?.unwrap_or(at.measure);
+        Ok(self.edit(at, |d| d.toggle_ending(at.measure, last, number))?.1)
+    }
+
+    fn set_rehearsal(&mut self, args: &Value) -> Result<Value, String> {
+        let measure = place(args, "measure")?;
+        let text = args.get("text").and_then(Value::as_str).ok_or("`text` is missing")?;
+        short(text, 16, "text")?;
+        let at = NoteRef { part: 0, measure, note: 0 };
+        Ok(self.edit(at, |d| d.set_rehearsal(measure, text))?.1)
     }
 
     fn copy_measures(&mut self, args: &Value) -> Result<Value, String> {
@@ -888,7 +903,7 @@ impl Tools for Partitura {
             tool(
                 "toggle_mark",
                 "Put or take a mark",
-                "Puts staccato, accent, tenuto, strong-accent (marcato) or fermata on the note or chord, or takes it away if it is there.",
+                "Puts staccato, accent, tenuto, strong-accent (marcato), fermata, breath-mark, trill-mark, up-bow or down-bow on the note or chord, or takes it away if it is there.",
                 object(
                     note_props(json!({"mark": {"type": "string", "enum": craft_notation::MARKS}})),
                     &["part", "measure", "note", "mark"],
@@ -912,6 +927,28 @@ impl Tools for Partitura {
                 object(
                     note_props(json!({"start": {"type": "boolean"}})),
                     &["part", "measure", "note", "start"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
+                "toggle_ending",
+                "Put or take a first or second ending",
+                "Puts ending `number` over the measures from the note's to `last`, in every part; where one of that number starts, takes it away. A first ending gets its repeat sign.",
+                object(
+                    note_props(
+                        json!({"number": {"type": "integer", "minimum": 1, "maximum": 2}, "last": {"type": "integer", "minimum": 1}}),
+                    ),
+                    &["part", "measure", "note", "number"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
+                "set_rehearsal",
+                "Set a rehearsal mark",
+                "Boxes a letter or number over the start of `measure`; empty text takes it away.",
+                object(
+                    json!({"measure": {"type": "integer", "minimum": 1}, "text": {"type": "string", "maxLength": 16}}),
+                    &["measure", "text"],
                 ),
                 Effect::Edits,
             ),
@@ -1136,6 +1173,8 @@ impl Tools for Partitura {
             "toggle_mark" => self.toggle_mark(args),
             "toggle_hairpin" => self.toggle_hairpin(args),
             "toggle_repeat" => self.toggle_repeat(args),
+            "toggle_ending" => self.toggle_ending(args),
+            "set_rehearsal" => self.set_rehearsal(args),
             "copy_measures" => self.copy_measures(args),
             "set_dynamic" => self.set_dynamic(args),
             "set_lyric" => self.set_lyric(args),

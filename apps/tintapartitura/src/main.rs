@@ -59,6 +59,9 @@ enum Change {
     Paste(usize, usize),
     Hairpin(bool),
     Repeat(bool),
+    /// Which ending, and the last measure it covers, counted from 0.
+    Ending(u8, Option<usize>),
+    Rehearsal(String),
     Mark(String),
     Key(i8),
     Meter(u8, u8),
@@ -144,6 +147,11 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "lyric" => Change::Lyric(value.to_owned()),
             "chordsym" => Change::ChordSymbol(value.to_owned()),
             "text" => Change::Text(value.to_owned()),
+            "rehearsal" => Change::Rehearsal(value.to_owned()),
+            "ending" => match value.split_once('-') {
+                Some((number, last)) => Change::Ending(number.parse().ok()?, Some(last.parse::<usize>().ok()?.checked_sub(1)?)),
+                None => Change::Ending(value.parse().ok()?, None),
+            },
             "tempo" => Change::Tempo(value.to_owned()),
             "transpose" => Change::Transpose(value.parse().ok()?),
             "transpose-part" => Change::TransposePart(value.parse().ok()?),
@@ -256,6 +264,8 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Hairpin(crescendo) => document.toggle_hairpin(note, crescendo),
                     Change::Repeat(forward) => document.toggle_repeat(note.measure, forward),
                     Change::Mark(mark) => document.toggle_mark(note, &mark),
+                    Change::Ending(number, last) => document.toggle_ending(note.measure, last.unwrap_or(note.measure), number),
+                    Change::Rehearsal(text) => document.set_rehearsal(note.measure, &text),
                     Change::Key(fifths) => document.set_key(note, fifths),
                     Change::Meter(beats, unit) => document.set_meter(note.measure, beats, unit),
                     Change::Dynamic(mark) => document.set_dynamic(note, mark.as_deref()),
@@ -297,7 +307,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, repeat:start|end, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|up-bow|down-bow, rest, triplet, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

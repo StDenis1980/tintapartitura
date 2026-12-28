@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
 use craft_notation::CLEFS;
-use craft_notation::{ChangeKind, Clip, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{ChangeKind, Clip, DirectionKind, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
 pub mod settings;
@@ -418,6 +418,42 @@ impl Document {
     pub fn set_composer(&mut self, composer: &str) -> Result<(), Error> {
         self.editor.set_composer(composer)?;
         self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_ending`].
+    pub fn toggle_ending(&mut self, first: usize, last: usize, number: u8) -> Result<(), Error> {
+        self.editor.toggle_ending(first, last, number)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_rehearsal`].
+    pub fn set_rehearsal(&mut self, measure: usize, text: &str) -> Result<(), Error> {
+        self.editor.set_rehearsal(measure, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::rehearsal`].
+    pub fn rehearsal(&self, measure: usize) -> String {
+        self.editor.rehearsal(measure)
+    }
+
+    /// The letter a new rehearsal mark at the measure would have: the one after those before it.
+    pub fn next_rehearsal(&self, measure: usize) -> String {
+        let marked = |m: &&craft_notation::Measure| {
+            m.directions
+                .iter()
+                .any(|d| matches!(d.kind, DirectionKind::Text { boxed: true, .. }))
+        };
+        let before = self
+            .score()
+            .parts
+            .first()
+            .map_or(0, |p| p.measures.iter().take(measure).filter(marked).count());
+        u8::try_from(before)
+            .ok()
+            .filter(|n| *n < 26)
+            .map(|n| char::from(b'A' + n).to_string())
+            .unwrap_or_default()
     }
 
     /// See [`Editor::set_text_above`].

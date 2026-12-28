@@ -13,6 +13,8 @@ pub enum Kind {
     Chord,
     Text,
     Tempo,
+    /// The boxed letter over a measure.
+    Rehearsal,
 }
 
 /// The field while it is open.
@@ -48,6 +50,9 @@ impl Viewer {
             Kind::Chord => document.chord_symbol_of(note),
             Kind::Text => document.text_above(note),
             Kind::Tempo => document.tempo(note),
+            Kind::Rehearsal => Some(document.rehearsal(note.measure))
+                .filter(|t| !t.is_empty())
+                .unwrap_or_else(|| document.next_rehearsal(note.measure)),
         };
         // The key that opened the field is not the first letter in it.
         ctx.input_mut(|input| input.events.retain(|e| !matches!(e, egui::Event::Text(_))));
@@ -69,6 +74,8 @@ impl Viewer {
             Kind::Chord if words.text == document.chord_symbol_of(words.note) => return true,
             Kind::Text if words.text == document.text_above(words.note) => return true,
             Kind::Tempo if words.text == document.tempo(words.note) => return true,
+            Kind::Rehearsal if words.text == document.rehearsal(words.note.measure) => return true,
+            Kind::Rehearsal => document.set_rehearsal(words.note.measure, &words.text),
             Kind::Text => document.set_text_above(words.note, &words.text),
             Kind::Tempo => document.set_tempo(words.note, &words.text),
             Kind::Lyric => document.set_lyric(words.note, &words.text),
@@ -119,6 +126,7 @@ impl Viewer {
             ),
             Kind::Text => ("Text over the note", "For example dolce or cresc. Enter: done, Esc: cancel"),
             Kind::Tempo => ("Tempo mark", "For example Allegro 120, or just 96. Enter: done, Esc: cancel"),
+            Kind::Rehearsal => ("Rehearsal mark", "A letter or a number. Enter: done, Esc: cancel"),
         };
         ui.horizontal_wrapped(|ui| {
             let label = ui.label(egui::RichText::new(tr(self.lang, label)).strong());

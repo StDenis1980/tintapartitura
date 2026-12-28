@@ -22,12 +22,16 @@ const DYNAMICS: [(&str, &str); 6] = [
     ("note.dynamic_ff", "ff"),
 ];
 
-const MARKS: [(&str, &str); 5] = [
+const MARKS: [(&str, &str); 9] = [
     ("note.mark_staccato", "Staccato"),
     ("note.mark_accent", "Accent"),
     ("note.mark_tenuto", "Tenuto"),
     ("note.mark_strong-accent", "Marcato"),
     ("note.mark_fermata", "Fermata"),
+    ("note.mark_breath-mark", "Breath mark"),
+    ("note.mark_trill-mark", "Trill"),
+    ("note.mark_up-bow", "Up bow"),
+    ("note.mark_down-bow", "Down bow"),
 ];
 
 /// The meters the panel offers.

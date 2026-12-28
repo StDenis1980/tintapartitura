@@ -386,6 +386,14 @@ impl Viewer {
             "note.tie" => self.tie(),
             "note.text" => self.type_words(ctx, Kind::Text),
             "note.tempo" => self.type_words(ctx, Kind::Tempo),
+            "measure.rehearsal" => self.type_words(ctx, Kind::Rehearsal),
+            "measure.ending_1" | "measure.ending_2" => {
+                if let Some((first, last)) = self.passage() {
+                    let number = if command == "measure.ending_1" { 1 } else { 2 };
+                    let result = self.document.as_mut().map(|d| d.toggle_ending(first, last, number));
+                    self.edited(result);
+                }
+            }
             "note.lyric" => self.type_words(ctx, Kind::Lyric),
             "note.chord_symbol" => self.type_words(ctx, Kind::Chord),
             "note.rest" => self.rest(),

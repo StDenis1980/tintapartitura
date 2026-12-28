@@ -90,11 +90,18 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.mark_tenuto", None, Some("Tenuto")),
             Item("note.mark_strong-accent", None, Some("Marcato")),
             Item("note.mark_fermata", None, Some("Fermata")),
+            Item("note.mark_breath-mark", None, Some("Breath mark")),
+            Item("note.mark_trill-mark", None, Some("Trill")),
+            Item("note.mark_up-bow", None, Some("Up bow")),
+            Item("note.mark_down-bow", None, Some("Down bow")),
             DIVIDER,
             Item("note.crescendo", None, Some("Crescendo")),
             Item("note.diminuendo", None, Some("Diminuendo")),
             Item("measure.repeat_start", None, Some("Start repeat")),
             Item("measure.repeat_end", None, Some("End repeat")),
+            Item("measure.ending_1", None, Some("First ending")),
+            Item("measure.ending_2", None, Some("Second ending")),
+            Item("measure.rehearsal", None, Some("Rehearsal mark")),
             DIVIDER,
             Item("note.dynamic_pp", None, Some("pp")),
             Item("note.dynamic_p", None, Some("p")),
@@ -183,7 +190,12 @@ impl Viewer {
             | "note.flatten" => note.is_some_and(|n| !n.rest),
             "measure.insert" | "measure.delete" => note.is_some(),
             // A rest can be held, but takes no other mark.
-            "note.mark_fermata" | "measure.repeat_start" | "measure.repeat_end" => note.is_some(),
+            "note.mark_fermata"
+            | "measure.repeat_start"
+            | "measure.repeat_end"
+            | "measure.ending_1"
+            | "measure.ending_2"
+            | "measure.rehearsal" => note.is_some(),
             _ if command.starts_with("note.mark_") => note.is_some_and(|n| !n.rest),
             _ if command.starts_with("note.") => note.is_some(),
             _ => true,
