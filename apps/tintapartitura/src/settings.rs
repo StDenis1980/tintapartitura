@@ -263,3 +263,26 @@ mod reports_tests {
         assert_eq!(reports.forget_pending.as_deref(), Some(id), "nothing to forget keeps the request");
     }
 }
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+    use craft_keymap::CommandRef;
+
+    /// Two commands on one key: one of them could never be reached from the keyboard.
+    #[test]
+    fn no_two_commands_start_with_the_same_key() {
+        let keymap = keymap(Lang::EN, Platform::Windows, Default::default());
+        for (i, (id, _, key)) in COMMANDS.iter().enumerate() {
+            let Some(chord) = keymap.bindings(&CommandRef::new(*id)).first().map(|b| b.trigger.chord) else {
+                assert!(key.is_none(), "{id}: its key is not read");
+                continue;
+            };
+            let other = COMMANDS
+                .iter()
+                .skip(i + 1)
+                .find(|c| keymap.bindings(&CommandRef::new(c.0)).iter().any(|b| b.trigger.chord == chord));
+            assert!(other.is_none(), "{id} and {} share a key", other.map_or("", |c| c.0));
+        }
+    }
+}
