@@ -89,6 +89,7 @@ DOC="$STAGE/usr/share/doc/$SLUG"
 mkdir -p "$DOC"
 cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$ROOT/README.md" "$DOC/"
 install -Dm644 "$FONTS/fonts/bravura/OFL.txt" "$DOC/Bravura-OFL.txt"
+python3 "$ROOT/packaging/third-party.py" "$DOC/THIRD-PARTY-LICENSES.txt" "${CROSS_TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
 
 if command -v desktop-file-validate >/dev/null; then
   desktop-file-validate "$STAGE/usr/share/applications/$APP_ID.desktop"

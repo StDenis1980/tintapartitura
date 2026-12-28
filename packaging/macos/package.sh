@@ -156,6 +156,8 @@ cp "$ROOT/assets/icons/tinta-partitura.icns" "$APP/Contents/Resources/$APP_TITLE
 cp "$ROOT"/assets/file-icons/*.icns "$APP/Contents/Resources/"
 cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$APP/Contents/Resources/"
 cp "$FONTS/fonts/bravura/OFL.txt" "$APP/Contents/Resources/Bravura-OFL.txt"
+# Both architectures link the same libraries.
+python3 "$ROOT/packaging/third-party.py" "$APP/Contents/Resources/THIRD-PARTY-LICENSES.txt" "${TARGETS[0]}"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" -e "s/@BUILD_SHA@/$BUILD_SHA/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist"

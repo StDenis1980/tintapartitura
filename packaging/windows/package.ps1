@@ -89,6 +89,9 @@ foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE') {
 # The Bravura music font is compiled into the program from a craft-fonts checkout; its licence
 # travels with it.
 Copy-Item (Join-Path $env:CRAFT_FONTS_DIR 'fonts\bravura\OFL.txt') (Join-Path $Stage 'Bravura-OFL.txt')
+# The licences of every library linked into the program.
+$Triple = switch ($Arch) { 'x64' { 'x86_64-pc-windows-msvc' } 'arm64' { 'aarch64-pc-windows-msvc' } }
+Invoke-Native 'third-party licences' { python (Join-Path $Root 'packaging\third-party.py') (Join-Path $Stage 'THIRD-PARTY-LICENSES.txt') $Triple }
 # Document icons (assets/file-icons), installed as icons\*.ico: named by the ProgIDs' DefaultIcon.
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'icons') | Out-Null
 Copy-Item (Join-Path $Root 'assets\file-icons\*.ico') (Join-Path $Stage 'icons')

@@ -128,6 +128,9 @@
       <Component Id="TintaPartituraNotice">
         <File Id="TintaPartituraNoticeFile" Source="$(var.BinDir)\NOTICE" KeyPath="yes" />
       </Component>
+      <Component Id="TintaPartituraThirdPartyLicenses">
+        <File Id="TintaPartituraThirdPartyLicensesFile" Source="$(var.BinDir)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
+      </Component>
       <Component Id="TintaPartituraBravuraLicense">
         <File Id="TintaPartituraBravuraLicenseFile" Source="$(var.BinDir)\Bravura-OFL.txt" KeyPath="yes" />
       </Component>
