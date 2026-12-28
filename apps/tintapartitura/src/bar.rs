@@ -177,8 +177,9 @@ impl Viewer {
             "app.forget_reports" => !self.store.get().reports.install_id.is_empty(),
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
-            "note.tie" | "note.text" | "note.tempo" | "measure.insert" | "measure.delete" | "note.lyric" | "note.slur"
-            | "note.crescendo" | "note.diminuendo" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.delete" | "note.sharpen"
+            | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "measure.insert" | "measure.delete" => note.is_some(),
             // A rest can be held, but takes no other mark.
             "note.mark_fermata" | "measure.repeat_start" | "measure.repeat_end" => note.is_some(),
             _ if command.starts_with("note.mark_") => note.is_some_and(|n| !n.rest),
