@@ -319,3 +319,35 @@ fn the_consent_to_error_reports_stays_on_its_computer() {
     assert_eq!(two.get().reports.consent, None);
     assert!(two.get().reports.install_id.is_empty());
 }
+
+#[test]
+fn every_part_gets_its_own_pdf_and_none_is_replaced() {
+    let fonts = Fonts::load().unwrap();
+    let two = SCORE.replace(
+        "</score-part></part-list>",
+        r#"</score-part><score-part id="P2"><part-name>Flute</part-name></score-part></part-list>"#,
+    );
+    let two = two.replace(
+        "</part></score-partwise>",
+        r#"</part><part id="P2"><measure number="1"><attributes><divisions>1</divisions></attributes>
+<note><rest/><duration>4</duration></note></measure></part></score-partwise>"#,
+    );
+    let document = Document::from_bytes(two.into(), "Air: a/b".into()).unwrap();
+    let folder = std::env::temp_dir().join(format!("tintapartitura-parts-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let first = document.save_parts(&fonts, &folder).unwrap();
+    let again = document.save_parts(&fonts, &folder).unwrap();
+    assert_eq!(first.len(), 2);
+    assert!(
+        first
+            .iter()
+            .chain(&again)
+            .all(|p| p.parent() == Some(folder.as_path()) && p.is_file()),
+        "{first:?} {again:?}"
+    );
+    assert!(
+        again.iter().all(|p| !first.contains(p)) && first[0] != first[1],
+        "{first:?} {again:?}"
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}

@@ -135,7 +135,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 120] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 121] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
@@ -145,6 +145,7 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 120] = [
     ("score.page", "Page setup…", None),
     ("file.save_pdf", "Save as PDF…", Some("Cmd+E")),
     ("file.save_part_pdf", "Save a part as PDF…", None),
+    ("file.save_all_parts", "Save all parts as PDF…", None),
     ("file.print", "Print…", Some("Cmd+P")),
     ("edit.undo", "Undo", Some("Cmd+Z")),
     ("edit.redo", "Redo", Some("Cmd+Shift+Z")),

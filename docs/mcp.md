@@ -63,6 +63,8 @@ comes with the window's control channel.
 | `add_instrument`, `remove_instrument` | Add a part under the others; take a part out |
 | `undo`, `redo` | Take back or redo a change |
 | `render_page` | A PNG of a page as it is now |
+| `export_parts` | every instrument's part as its own PDF in a write folder |
+| `export_parts` | Every instrument's part as its own PDF in a write folder |
 | `export_pdf` | A PDF of the whole score, or of one `part` |
 | `save_score` | MusicXML, to a new file or over the opened one with `overwrite` |
 

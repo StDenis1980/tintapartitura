@@ -1076,6 +1076,54 @@ impl Document {
         Ok(())
     }
 
+    /// A file name for each part's own PDF, from the piece and the instrument: two
+    /// instruments of one name are numbered.
+    pub fn part_files(&self) -> Vec<String> {
+        let title = file_name_part(&self.title);
+        let mut taken: Vec<String> = Vec::new();
+        for (index, part) in self.score().parts.iter().enumerate() {
+            let mut name = file_name_part(&part.name);
+            if name.is_empty() {
+                name = (index + 1).to_string();
+            }
+            let stem = if title.is_empty() { name } else { format!("{title} - {name}") };
+            let mut file = format!("{stem}.pdf");
+            let mut number = 2;
+            // Compared without case: two such names are one file on Windows and macOS.
+            while taken.iter().any(|other| other.to_lowercase() == file.to_lowercase()) {
+                file = format!("{stem} {number}.pdf");
+                number += 1;
+            }
+            taken.push(file);
+        }
+        taken
+    }
+
+    /// Writes every part's PDF into `folder`, and says where. No file already there is
+    /// replaced: the new one is numbered instead.
+    pub fn save_parts(&self, fonts: &Fonts, folder: &Path) -> Result<Vec<PathBuf>, Error> {
+        let mut saved = Vec::new();
+        for (part, file) in self.part_files().into_iter().enumerate() {
+            let pdf = self.pdf(fonts, Some(part))?;
+            let stem = file.trim_end_matches(".pdf");
+            let mut path = folder.join(&file);
+            let mut number = 2;
+            let mut out = loop {
+                match std::fs::File::options().write(true).create_new(true).open(&path) {
+                    Ok(out) => break out,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && number < 1000 => {
+                        path = folder.join(format!("{stem} ({number}).pdf"));
+                        number += 1;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            std::io::Write::write_all(&mut out, &pdf)?;
+            saved.push(path);
+        }
+        Ok(saved)
+    }
+
     /// The score as a PDF, or the part `part` alone, laid out for its player.
     pub fn pdf(&self, fonts: &Fonts, part: Option<usize>) -> Result<Vec<u8>, Error> {
         let alone = match part {
@@ -1097,4 +1145,14 @@ impl Document {
             },
         )?)
     }
+}
+
+/// The text as a piece of a file name that every system takes.
+fn file_name_part(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c })
+        .take(60)
+        .collect();
+    cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_owned()
 }

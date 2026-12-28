@@ -469,6 +469,7 @@ impl Viewer {
             "note.delete" => self.delete(),
             "file.save_pdf" => self.export(None),
             "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
+            "file.save_all_parts" => self.export_all_parts(),
             "file.print" => self.show_print(),
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
             "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
@@ -1330,6 +1331,25 @@ impl Viewer {
         let written = document.pdf(fonts, part).and_then(|bytes| Ok(std::fs::write(&path, bytes)?));
         self.message = match written {
             Ok(()) => fill(self.lang, "Saved {path}", "path", &path.display().to_string()),
+            Err(error) => error.to_string(),
+        };
+    }
+
+    fn export_all_parts(&mut self) {
+        let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
+            return;
+        };
+        crate::tinta_report::idle();
+        let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+            return;
+        };
+        self.message = match document.save_parts(fonts, &folder) {
+            Ok(saved) => fill(
+                self.lang,
+                "Saved {path}",
+                "path",
+                &format!("{} ({})", folder.display(), saved.len()),
+            ),
             Err(error) => error.to_string(),
         };
     }
