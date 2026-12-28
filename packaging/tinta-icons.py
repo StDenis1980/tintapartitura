@@ -11,6 +11,7 @@ Original artwork for Tinta Office, MIT OR Apache-2.0 like the code.
 KIND is pdf, texto, calculo, presenta, correo, partitura or suite. Needs cairosvg and Pillow.
 """
 import io
+import math
 import os
 import struct
 import sys
@@ -26,7 +27,7 @@ SMALL_MAX = 32  # sizes up to this use the simplified tile
 LINUX_BODY = 0.8125  # share of the canvas the tile fills in the Linux icon theme (13/16)
 
 
-def glyph(kind, small):
+def glyph(kind, small, px=None):
     c = COLORS.get(kind, INK)
     if kind == "suite":
         # An ink drop ("tinta" is Spanish for ink), with a glint at the large sizes.
@@ -59,21 +60,50 @@ def glyph(kind, small):
         return (f'<rect x="36" y="39" width="28" height="22" rx="2.5" fill="{c}"/>'
                 f'<path d="M38 41.5 L50 51 L62 41.5" fill="none" stroke="{IVORY}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>')
     if kind == "partitura":
-        # Two beamed eighth notes.
-        def head(x, y, s):
-            return f'<ellipse cx="{x}" cy="{y}" rx="{7.2 * s}" ry="{5.4 * s}" transform="rotate(-22 {x} {y})" fill="{c}"/>'
-        # The stems and the beam weigh to the upper right, so the notes are moved until they look
-        # centred: halfway between the centre of their outline and their centre of weight.
-        def centred(dx, dy, notes):
-            return f'<g transform="translate({dx} {dy})">{notes}</g>'
-        if small:
-            return centred(-2.5, -1.4, head(40, 62, 1.25) + head(60, 58, 1.25)
-                    + f'<rect x="45.6" y="37" width="5" height="25" fill="{c}"/><rect x="65.6" y="33" width="5" height="25" fill="{c}"/>'
-                    + f'<path d="M45.6 37 L70.6 33 L70.6 43 L45.6 47 Z" fill="{c}"/>')
-        return centred(-2, -0.6, head(40, 62, 1) + head(60, 58, 1)
-                + f'<rect x="45.1" y="37" width="3" height="25" fill="{c}"/><rect x="65.1" y="33" width="3" height="25" fill="{c}"/>'
-                + f'<path d="M45.1 37 L68.1 33 L68.1 40.5 L45.1 44.5 Z" fill="{c}"/>')
+        return beamed_notes(c, small, px)
     raise ValueError(kind)
+
+
+def beamed_notes(c, small, px=None):
+    """Two eighth notes under one beam, in the 100-unit tile, as one clean outline: each stem ends
+    at the rightmost point of its note head and at the outer corner of the beam.
+
+    `px` is the pixel size of the tile being drawn at the small sizes: stems and beam ends are then
+    put on whole pixels, so that they stay sharp."""
+    k = 1.15 if small else 1.25
+    rx, ry = (9.0, 6.75) if small else (7.2, 5.4)
+    width, thick, rise = (5.0, 10.0, 4.0) if small else (3.0, 7.5, 4.0)
+    cos, sin = math.cos(math.radians(-22)), math.sin(math.radians(-22))
+    half = math.hypot(rx * cos, ry * sin)  # half the width of a tilted head
+    low = (rx * rx - ry * ry) * sin * cos / half  # its rightmost point, above or below the centre
+    # The outline is centred a little left of the middle: the stems weigh to the right.
+    left, apart = 49.5 - (2 * half + 20) / 2, 20.0
+    xl, xr = left + 2 * half, left + 2 * half + apart  # outer edges of the two stems
+    height = 29.0 + (half - 7.0) / 2
+    tall = math.hypot(rx * sin, ry * cos)  # half the height of a tilted head
+    top = 50 - (height + rise + tall) / 2  # the upper right corner of the beam
+    base = top + height  # centre of the right head
+    if px:
+        def snap(v):  # to a whole pixel, through the tile's scaling about its centre
+            return 50 + (round((50 + k * (v - 50)) * px / 100) * 100 / px - 50) / k
+
+        def whole(v):  # a length of at least one pixel
+            return max(1, round(k * v * px / 100)) * 100 / px / k
+
+        xl, xr, top = snap(xl), snap(xr), snap(top)
+        width, thick, rise = whole(width), whole(thick), whole(rise)
+    head = "".join(
+        f'<ellipse cx="{x - half:.3f}" cy="{y:.3f}" rx="{rx}" ry="{ry}" transform="rotate(-22 {x - half:.3f} {y:.3f})" fill="{c}"/>'
+        for x, y in ((xl, base + rise), (xr, base)))
+    slope = -rise / (xr - xl + width)
+
+    def under(x):  # the lower edge of the beam
+        return top + rise + thick + slope * (x - (xl - width))
+
+    points = [(xl - width, top + rise), (xr, top), (xr, base + low), (xr - width, base + low),
+              (xr - width, under(xr - width)), (xl, under(xl)), (xl, base + rise + low), (xl - width, base + rise + low)]
+    outline = " ".join(f"{'L' if i else 'M'}{x:.3f} {y:.3f}" for i, (x, y) in enumerate(points))
+    return head + f'<path d="{outline} Z" fill="{c}"/>'
 
 
 def _shade(hexc, f):
@@ -84,7 +114,7 @@ def _tint(hexc, f):
     return "#%02X%02X%02X" % tuple(round(int(hexc[i:i + 2], 16) + (255 - int(hexc[i:i + 2], 16)) * f) for i in (1, 3, 5))
 
 
-def icon_gradient(kind, small, uid, standalone):
+def icon_gradient(kind, small, uid, standalone, px=None):
     """The website's tile: ivory fading from white at the top, corner quarters shaded
     from a darker centre to a lighter rim, no outline. Same glyph as the flat tile."""
     corner_c = [COLORS["pdf"], COLORS["texto"], COLORS["calculo"], COLORS["presenta"]] if kind == "suite" else [COLORS[kind]] * 4
@@ -104,15 +134,15 @@ def icon_gradient(kind, small, uid, standalone):
             f'<stop offset="1" stop-color="{IVORY}"/></linearGradient>{defs}</defs>'
             f'<rect width="100" height="100" rx="{rx:.3f}" fill="url(#bg-{uid})"/>'
             f'<g clip-path="url(#c-{uid})">{dots}</g>'
-            f'<g transform="translate(50 50) scale({k}) translate(-50 -50)">{glyph(kind, small)}</g></g></svg>')
+            f'<g transform="translate(50 50) scale({k}) translate(-50 -50)">{glyph(kind, small, px)}</g></g></svg>')
 
 
-def icon(kind, small=False, uid=None, standalone=True):
+def icon(kind, small=False, uid=None, standalone=True, px=None):
     """The full-bleed tile in a 512 viewBox (rx 112), in the website's gradient style.
 
     `small` is the variant for 32 px and below: smaller corners and a bolder glyph."""
     uid = uid or f"{kind}{'-s' if small else ''}"
-    return icon_gradient(kind, small, uid, standalone)
+    return icon_gradient(kind, small, uid, standalone, px)
 
 
 def render(svg, size):
@@ -121,7 +151,7 @@ def render(svg, size):
 
 def tile(kind, size):
     """Full bleed (Windows), the simplified tile at small sizes."""
-    return render(icon(kind, small=size <= SMALL_MAX), size)
+    return render(icon(kind, small=size <= SMALL_MAX, px=size if size <= SMALL_MAX else None), size)
 
 
 def linux(kind, size):
