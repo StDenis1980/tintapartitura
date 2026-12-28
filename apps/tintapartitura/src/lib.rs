@@ -9,6 +9,7 @@ use craft_notation::CLEFS;
 use craft_notation::{ChangeKind, Clip, DirectionKind, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
 use resvg::{tiny_skia, usvg};
 
+pub mod recovery;
 pub mod settings;
 pub mod text;
 
@@ -201,6 +202,8 @@ pub struct Document {
     unbacked: Option<PathBuf>,
     /// A new score that no file holds yet.
     unsaved: bool,
+    /// Goes up with every change, so a copy of unsaved work knows when to be redone.
+    revision: u64,
 }
 
 /// What a note is, for telling the user which one is selected.
@@ -250,6 +253,7 @@ impl Document {
             editor,
             unbacked: None,
             unsaved: false,
+            revision: 0,
         })
     }
 
@@ -603,6 +607,7 @@ impl Document {
     }
 
     fn laid_out_again(&mut self) -> Result<(), Error> {
+        self.revision += 1;
         (self.options, self.pages) = lay_out(&self.editor)?;
         if self.strip.is_some() {
             self.strip = Some(self.laid_in_a_line()?);
@@ -618,6 +623,23 @@ impl Document {
 
     pub fn is_modified(&self) -> bool {
         self.unsaved || self.editor.is_modified()
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The score as the file that saving it would write.
+    pub fn bytes(&mut self) -> Result<Vec<u8>, Error> {
+        Ok(self.editor.save()?)
+    }
+
+    /// A score brought back from a copy of unsaved work; `opened` is the file it came from.
+    pub fn restored(bytes: Vec<u8>, title: String, opened: Option<PathBuf>) -> Result<Self, Error> {
+        let mut document = Self::from_bytes(bytes, title)?;
+        document.unbacked = opened;
+        document.unsaved = true;
+        Ok(document)
     }
 
     pub fn can_undo(&self) -> bool {

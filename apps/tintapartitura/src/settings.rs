@@ -64,6 +64,8 @@ pub struct General {
     pub key_strip: bool,
     /// Whether the score is shown on one line instead of pages.
     pub strip: bool,
+    /// The files last opened or saved, the latest first.
+    pub recent: Vec<String>,
 }
 
 impl Default for General {
@@ -77,11 +79,20 @@ impl Default for General {
             properties_panel: true,
             key_strip: true,
             strip: false,
+            recent: Vec::new(),
         }
     }
 }
 
 impl General {
+    /// Puts `path` at the head of the recent files.
+    pub fn remember(&mut self, path: &std::path::Path) {
+        let Some(path) = path.to_str() else { return };
+        self.recent.retain(|other| other != path);
+        self.recent.insert(0, path.to_owned());
+        self.recent.truncate(10);
+    }
+
     pub fn lang(&self) -> Lang {
         I18N.from_code(&self.language).unwrap_or_else(|| I18N.system_lang())
     }

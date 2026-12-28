@@ -1,12 +1,13 @@
 //! The viewer window: the pages one under another, with zoom and PDF export.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use craft_keymap::{CommandRef, Keymap};
 use craft_notation::{Clip, NoteRef, NoteValue, PitchChange, Step};
 use craft_settings::SettingsStore;
 use eframe::egui;
+use tintapartitura::recovery::{self, Keeper};
 
 use crate::bar::{Search, Tab};
 use crate::new_score::{Answer, NewScoreDialog};
@@ -77,6 +78,9 @@ pub struct Viewer {
     /// Why the last file did not open, until the person closes the dialog that says it.
     failed: Option<String>,
     printing: Option<PrintDialog>,
+    keeper: Keeper,
+    /// Copies of unsaved work an earlier run left, waiting to be asked about.
+    left: Vec<recovery::Copy>,
     /// The answer of a print job that is being sent.
     pub sent: Option<mpsc::Receiver<Result<(), String>>>,
 }
@@ -205,6 +209,8 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 exporting_part: None,
                 failed: None,
                 printing: None,
+                keeper: Keeper::default(),
+                left: Vec::new(),
                 sent: None,
             };
             if let Err(error) = &viewer.fonts {
@@ -212,6 +218,9 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
             }
             if let Some(path) = score {
                 viewer.open(path);
+            }
+            if let Some(dir) = viewer.recovery_dir() {
+                viewer.left = recovery::left_behind(&dir);
             }
             Ok(Box::new(viewer))
         }),
@@ -562,6 +571,7 @@ impl Viewer {
             Ok(document) => {
                 self.message.clear();
                 self.document = Some(document);
+                self.remember(&path);
                 self.path = Some(path);
                 self.select(None);
                 self.as_chosen();
@@ -572,6 +582,99 @@ impl Viewer {
                 // Said in a window of its own: a line at the foot is easy to miss.
                 self.failed = Some(self.message.clone());
             }
+        }
+    }
+
+    fn remember(&mut self, path: &Path) {
+        let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        self.store.update(|prefs| prefs.general.remember(&whole));
+    }
+
+    fn recovery_dir(&self) -> Option<PathBuf> {
+        self.store.dir().map(|dir| dir.join("recovery"))
+    }
+
+    /// Copies unsaved work aside, and drops the copy once there is none.
+    fn keep_copy(&mut self, ctx: &egui::Context) {
+        let Some(dir) = self.recovery_dir() else { return };
+        let Some(document) = self.document.as_mut().filter(|d| d.is_modified()) else {
+            self.keeper.clear();
+            return;
+        };
+        let (revision, now) = (document.revision(), std::time::Instant::now());
+        if self.keeper.due(revision, now) {
+            let kept = document.bytes().map_err(|e| e.to_string()).and_then(|bytes| {
+                self.keeper
+                    .keep(&dir, &bytes, self.path.as_deref(), revision, now)
+                    .map_err(|e| e.to_string())
+            });
+            if let Err(error) = kept {
+                log::warn!("no copy of the unsaved work was kept: {error}");
+            }
+        }
+        // The window may get no more events while the person reads: wake up for the next copy.
+        ctx.request_repaint_after(recovery::EVERY);
+    }
+
+    /// Asks about the newest copy an earlier run left behind.
+    fn recovery_dialog(&mut self, ctx: &egui::Context) {
+        // Never over a score in use: restoring would take its place.
+        if self.document.as_ref().is_some_and(Document::is_modified) {
+            return;
+        }
+        let Some(copy) = self.left.first() else { return };
+        let lang = self.lang;
+        let opened = copy.opened();
+        let (mut restore, mut delete, mut later) = (false, false, false);
+        let response = egui::Modal::new(egui::Id::unique("recovery")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(tr(lang, "Restore unsaved work?"));
+            ui.label(tr(lang, "The program closed before this score was saved."));
+            if let Some(path) = &opened {
+                ui.label(path.display().to_string());
+            }
+            ui.horizontal(|ui| {
+                restore = ui.button(tr(lang, "Restore")).clicked();
+                delete = ui.button(tr(lang, "Delete the copy")).clicked();
+                later = ui.button(tr(lang, "Ask later")).clicked();
+            });
+        });
+        if restore {
+            self.restore();
+        } else if delete {
+            self.left.remove(0).remove();
+        } else if later || response.should_close() {
+            self.left.clear();
+        }
+    }
+
+    fn restore(&mut self) {
+        if self.left.is_empty() {
+            return;
+        }
+        let copy = self.left.remove(0);
+        let opened = copy.opened();
+        let title = opened
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let restored = copy
+            .score()
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| Document::restored(bytes, title, opened.clone()).map_err(|e| e.to_string()));
+        match restored {
+            Ok(document) => {
+                self.message.clear();
+                self.keeper.adopt(copy, document.revision());
+                self.document = Some(document);
+                self.path = opened;
+                self.select(None);
+                self.as_chosen();
+                self.redraw();
+            }
+            // The copy stays for another try.
+            Err(error) => self.failed = Some(fill(self.lang, "Could not open the file: {error}", "error", &error)),
         }
     }
 
@@ -970,6 +1073,7 @@ impl Viewer {
         match document.save(&path) {
             Ok(()) => {
                 self.message = fill(self.lang, "Saved {path}", "path", &path.display().to_string());
+                self.remember(&path);
                 self.path = Some(path);
                 true
             }
@@ -1305,9 +1409,35 @@ impl Viewer {
         }
     }
 
+    /// What an empty window offers: the invitation, and the files last worked on.
+    fn start_screen(&mut self, ui: &mut egui::Ui) {
+        let recent = self.store.get().general.recent.clone();
+        let mut chosen = None;
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() / 3.0 - 40.0).max(0.0));
+            ui.label(tr(self.lang, "Create a new score, open a MusicXML file, or drop one here."));
+            if !recent.is_empty() {
+                ui.add_space(20.0);
+                ui.strong(tr(self.lang, "Recent files"));
+                for path in &recent {
+                    let name = Path::new(path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.clone());
+                    if ui.link(name).on_hover_text(path).clicked() {
+                        chosen = Some(PathBuf::from(path));
+                    }
+                }
+            }
+        });
+        if let Some(path) = chosen {
+            self.open(path);
+        }
+    }
+
     fn sheets(&mut self, ui: &mut egui::Ui) {
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
-            ui.centered_and_justified(|ui| ui.label(tr(self.lang, "Create a new score, open a MusicXML file, or drop one here.")));
+            self.start_screen(ui);
             return;
         };
         let (width, height) = document.page_size();
@@ -1500,6 +1630,8 @@ impl eframe::App for Viewer {
         self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
         self.unsaved_dialog(ui.ctx());
+        self.recovery_dialog(ui.ctx());
+        self.keep_copy(ui.ctx());
         egui::Panel::bottom("footer").show(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.zoom_slider(ui);
@@ -1563,6 +1695,11 @@ impl eframe::App for Viewer {
     }
 
     fn on_exit(&mut self) {
+        // Closed with the person's say: nothing is left to restore. Ended from outside with
+        // unsaved work, the copy stays.
+        if self.closing || !self.document.as_ref().is_some_and(Document::is_modified) {
+            self.keeper.clear();
+        }
         if let Err(error) = self.store.flush() {
             log::warn!("settings were not saved: {error}");
         }
