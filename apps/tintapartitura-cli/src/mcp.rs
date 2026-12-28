@@ -32,7 +32,7 @@ open_score reads a MusicXML file (.musicxml, .xml, .mxl) from the folders this s
 empty one. score_info and list_notes tell you what is in it. A note is addressed by part, measure and note, all counted \
 from 1; `note` counts the notes and rests of the measure in file order (every note of a chord counts), and list_notes \
 gives these numbers. Edit with write_note (a note of a letter over a note or a rest), change_pitch, add_to_chord, tie, \
-write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, set_score_info, set_key, \
+write_rest, set_length, triplet, delete_note, slur, unslur, toggle_mark, toggle_hairpin, toggle_repeat, copy_measures, set_dynamic, set_lyric, set_chord_symbol, set_text, set_tempo, insert_measure, delete_measure, set_clef, set_pickup, transpose, set_score_info, set_key, \
 set_meter, append_measure, remove_last_measure, add_instrument and remove_instrument: these are the commands the window \
 runs, and each can be taken back with undo (redo does it again). \
 render_page returns a picture of a page, so you can check the result; export_pdf writes the whole score as a PDF. \
@@ -419,6 +419,18 @@ impl Partitura {
                 composer.map_or(Ok(()), |composer| d.set_composer(composer))
             })?
             .1)
+    }
+
+    fn transpose(&mut self, args: &Value) -> Result<Value, String> {
+        let semitones = int(args, "semitones")
+            .and_then(|n| i8::try_from(n).ok())
+            .ok_or("`semitones` is a whole number, -24 to 24")?;
+        let at = NoteRef {
+            part: 0,
+            measure: 0,
+            note: 0,
+        };
+        Ok(self.edit(at, |d| d.transpose(semitones))?.1)
     }
 
     fn set_key(&mut self, args: &Value) -> Result<Value, String> {
@@ -1003,6 +1015,16 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "transpose",
+                "Transpose the score",
+                "Moves every part, key and chord symbol up (or down, negative) by `semitones`.",
+                object(
+                    json!({"semitones": {"type": "integer", "minimum": -24, "maximum": 24}}),
+                    &["semitones"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "set_key",
                 "Change the key",
                 "Changes the key from a measure on, as the part reads it (sharps positive, flats negative); every part gets the same key. Notes keep their pitches.",
@@ -1121,6 +1143,7 @@ impl Tools for Partitura {
             "insert_measure" => self.change_measure(args, true),
             "set_clef" => self.set_clef(args),
             "set_pickup" => self.set_pickup(args),
+            "transpose" => self.transpose(args),
             "set_score_info" => self.set_score_info(args),
             "delete_measure" => self.change_measure(args, false),
             "set_key" => self.set_key(args),

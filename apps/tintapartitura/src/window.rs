@@ -70,6 +70,8 @@ pub struct Viewer {
     new_score: Option<NewScoreDialog>,
     /// The title and composer being changed.
     info: Option<(String, String)>,
+    /// The semitones the score is about to be moved by.
+    transposing: Option<i8>,
     printing: Option<PrintDialog>,
     /// The answer of a print job that is being sent.
     pub sent: Option<mpsc::Receiver<Result<(), String>>>,
@@ -172,6 +174,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 search: None,
                 new_score: None,
                 info: None,
+                transposing: None,
                 printing: None,
                 sent: None,
             };
@@ -263,6 +266,7 @@ impl Viewer {
     pub fn run(&mut self, ctx: &egui::Context, command: &str) {
         match command {
             "file.new" => self.new_score = Some(NewScoreDialog::default()),
+            "score.transpose" => self.transposing = Some(2),
             "score.info" => {
                 self.info = self
                     .document
@@ -539,6 +543,34 @@ impl Viewer {
         self.select(first);
         self.reveal = true;
         self.redraw();
+    }
+
+    fn transpose_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some(semitones) = &mut self.transposing else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("transpose")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(tr(lang, "Transpose"));
+            ui.horizontal(|ui| {
+                let label = ui.label(tr(lang, "Semitones"));
+                ui.add(egui::DragValue::new(semitones).range(-12..=12)).labelled_by(label.id);
+            });
+            ui.label(egui::RichText::new(tr(lang, "Up with a positive number, down with a negative one.")).weak());
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            if let Some(semitones) = self.transposing.take() {
+                let result = self.document.as_mut().map(|d| d.transpose(semitones));
+                self.edited(result);
+            }
+        } else if cancel || response.should_close() {
+            self.transposing = None;
+        }
     }
 
     fn info_dialog(&mut self, ctx: &egui::Context) {
@@ -1148,6 +1180,7 @@ impl Viewer {
             || self.search.is_some()
             || self.new_score.is_some()
             || self.info.is_some()
+            || self.transposing.is_some()
             || self.asking.is_some()
             || self.words.is_some()
             // An open list or menu takes the arrows.
@@ -1358,6 +1391,7 @@ impl eframe::App for Viewer {
         self.feedback.show(ui.ctx(), code);
         self.print_dialog(ui.ctx());
         self.info_dialog(ui.ctx());
+        self.transpose_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());

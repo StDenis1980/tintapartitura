@@ -151,6 +151,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::UnknownChord => "that is not a chord symbol this program knows",
         EditError::ClipMeter => "what was copied has another time signature",
         EditError::ClipStaves => "what was copied has another number of staves",
+        EditError::Transpose => "the score cannot be moved by that much",
         EditError::Pickup => "a pickup is made of an empty first measure, shorter than the meter",
         EditError::OnlyMeasure => "a score keeps at least one measure",
         EditError::RepeatMeasure => "a measure with a repeat or an ending cannot be removed",
@@ -379,6 +380,12 @@ impl Document {
     /// See [`Editor::set_chord_symbol`].
     pub fn set_chord_symbol(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
         self.editor.set_chord_symbol(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::transpose`].
+    pub fn transpose(&mut self, semitones: i8) -> Result<(), Error> {
+        self.editor.transpose(semitones)?;
         self.laid_out_again()
     }
 
