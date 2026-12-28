@@ -333,6 +333,19 @@ impl Viewer {
                     self.edited(result);
                 }
             }
+            "note.crescendo" | "note.diminuendo" => {
+                if let Some(note) = self.selected {
+                    let result = self.document.as_mut().map(|d| d.toggle_hairpin(note, command == "note.crescendo"));
+                    self.edited(result);
+                }
+            }
+            "measure.repeat_start" | "measure.repeat_end" => {
+                if let Some(note) = self.selected {
+                    let forward = command == "measure.repeat_start";
+                    let result = self.document.as_mut().map(|d| d.toggle_repeat(note.measure, forward));
+                    self.edited(result);
+                }
+            }
             _ if command.starts_with("note.mark_") => {
                 if let Some(note) = self.selected {
                     let mark = command.trim_start_matches("note.mark_");

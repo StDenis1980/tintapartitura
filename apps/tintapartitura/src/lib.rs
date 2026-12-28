@@ -431,6 +431,18 @@ impl Document {
         self.laid_out_again()
     }
 
+    /// See [`Editor::toggle_hairpin`].
+    pub fn toggle_hairpin(&mut self, note: NoteRef, crescendo: bool) -> Result<(), Error> {
+        self.editor.toggle_hairpin(note, crescendo)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_repeat`].
+    pub fn toggle_repeat(&mut self, measure: usize, forward: bool) -> Result<(), Error> {
+        self.editor.toggle_repeat(measure, forward)?;
+        self.laid_out_again()
+    }
+
     /// See [`Editor::write_rest`].
     pub fn write_rest(&mut self, note: NoteRef, length: Option<(NoteValue, u8)>) -> Result<(), Error> {
         self.editor.write_rest(note, length)?;

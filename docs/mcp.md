@@ -43,6 +43,7 @@ comes with the window's control channel.
 | `write_rest`, `set_length`, `triplet`, `delete_note` | Rests, lengths, triplets, deleting |
 | `slur`, `unslur` | Slurs a note to the next one of its voice; takes slurs away |
 | `toggle_mark` | Puts or takes staccato, accent, tenuto, marcato or a fermata |
+| `toggle_hairpin`, `toggle_repeat` | Puts or takes a crescendo or diminuendo; the start or end of a repeat |
 | `set_dynamic`, `set_lyric`, `set_chord_symbol` | A dynamic mark, a lyric syllable, a chord symbol such as `F#m7` |
 | `set_key`, `set_meter` | Key (sharps or flats) and meter from a measure on |
 | `append_measure`, `remove_last_measure` | Add an empty measure at the end; remove an empty last one |
