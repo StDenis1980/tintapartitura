@@ -179,6 +179,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::Pickup => "a pickup is made of an empty first measure, shorter than the meter",
         EditError::OnlyMeasure => "a score keeps at least one measure",
         EditError::RepeatMeasure => "a measure with a repeat or an ending cannot be removed",
+        EditError::RepeatBar => "a repeat already ends this measure",
         EditError::ClipTooLong => "there are not enough measures left for what was copied",
         _ => return error.to_string(),
     };
