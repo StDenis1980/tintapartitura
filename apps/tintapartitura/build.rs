@@ -51,10 +51,31 @@ fn commit() -> String {
         .unwrap_or_default()
 }
 
+/// The icon and version details Windows shows for the program file itself (Explorer, shortcuts
+/// made by hand, the portable copy).
+fn windows_resources() -> Result<(), String> {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return Ok(());
+    }
+    let icon = "../../assets/icons/tinta-partitura.ico";
+    println!("cargo::rerun-if-changed={icon}");
+    winresource::WindowsResource::new()
+        .set_icon(icon)
+        .set("ProductName", "Tinta Partitura")
+        .set("FileDescription", "Tinta Partitura")
+        .set("CompanyName", "Tinta Office")
+        .set("LegalCopyright", "MIT OR Apache-2.0")
+        .compile()
+        .map_err(|error| format!("embedding the Windows icon failed: {error}"))
+}
+
 fn main() {
     println!("cargo::rustc-env=TINTA_COMMIT={}", commit().trim());
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-env-changed=CRAFT_FONTS_DIR");
+    if let Err(error) = windows_resources() {
+        println!("cargo::error={error}");
+    }
     if let Err(error) = craft_i18n_build::Catalogs::new("tintapartitura").write("craft_i18n.rs") {
         println!("cargo::error={error}");
     }

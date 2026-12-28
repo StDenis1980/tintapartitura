@@ -162,10 +162,27 @@ struct PrintDialog {
 /// shared link apart in its own page statistics.
 const SHARE_URL: &str = "https://tintaoffice.com/?ref=app";
 
+/// The desktop entry, the Flatpak id and Wayland's app id: docks use it to find the icon.
+const APP_ID: &str = "io.github.stdenis1980.tintapartitura";
+
+/// The window, taskbar and Alt-Tab icon. macOS takes the bundle's own `.icns`, which is on
+/// Apple's grid: an empty icon leaves it alone, where none at all would show eframe's.
+fn window_icon() -> egui::IconData {
+    if cfg!(target_os = "macos") {
+        return egui::IconData::default();
+    }
+    eframe::icon_data::from_png_bytes(include_bytes!("../../../assets/icons/tinta-partitura-256.png")).unwrap_or_else(|error| {
+        log::warn!("window icon: {error}");
+        egui::IconData::default()
+    })
+}
+
 pub fn run(score: Option<PathBuf>) -> Result<(), String> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("Tinta Partitura")
+            .with_app_id(APP_ID)
+            .with_icon(window_icon())
             .with_inner_size([1360.0, 900.0])
             .with_drag_and_drop(true),
         ..Default::default()
