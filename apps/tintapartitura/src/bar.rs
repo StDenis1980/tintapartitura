@@ -76,6 +76,9 @@ fn items(tab: Tab) -> &'static [Item] {
         ],
         Tab::Notes => &[
             Item("note.triplet", None, Some("Triplet")),
+            Item("note.quintuplet", None, Some("Quintuplet")),
+            Item("note.sextuplet", None, Some("Sextuplet")),
+            Item("note.grace", None, Some("Grace note")),
             Item("note.delete", None, Some("Delete note")),
             DIVIDER,
             Item("note.slur", None, Some("Slur")),

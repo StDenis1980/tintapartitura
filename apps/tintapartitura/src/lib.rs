@@ -641,6 +641,19 @@ impl Document {
         self.laid_out_again()
     }
 
+    /// See [`Editor::tuplet`].
+    pub fn tuplet(&mut self, note: NoteRef, actual: u32) -> Result<(), Error> {
+        self.editor.tuplet(note, actual)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_grace`].
+    pub fn toggle_grace(&mut self, note: NoteRef) -> Result<NoteRef, Error> {
+        let at = self.editor.toggle_grace(note)?;
+        self.laid_out_again()?;
+        Ok(at)
+    }
+
     pub fn delete(&mut self, note: NoteRef) -> Result<(), Error> {
         self.editor.delete(note)?;
         self.laid_out_again()

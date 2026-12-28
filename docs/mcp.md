@@ -50,6 +50,7 @@ comes with the window's control channel.
 | `set_score_info` | The title and the composer |
 | `copy_measures` | Puts the music of other measures in place of these |
 | `toggle_hairpin`, `toggle_repeat` | Puts or takes a crescendo or diminuendo; the start or end of a repeat |
+| `toggle_grace` | Puts or takes a grace note before a note |
 | `set_page` | Sets the paper and the staff height |
 | `toggle_break` | Makes a measure start a new line or page, or takes that away |
 | `toggle_double_bar`, `toggle_sign` | Puts or takes a double bar line; a segno or coda |

@@ -413,7 +413,22 @@ impl Viewer {
             "note.lyric" => self.type_words(ctx, Kind::Lyric),
             "note.chord_symbol" => self.type_words(ctx, Kind::Chord),
             "note.rest" => self.rest(),
-            "note.triplet" => self.triplet(),
+            "note.triplet" => self.tuplet(3),
+            "note.quintuplet" => self.tuplet(5),
+            "note.sextuplet" => self.tuplet(6),
+            "note.grace" => {
+                if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
+                    match document.toggle_grace(note) {
+                        Ok(at) => {
+                            self.edited(Some(Ok(())));
+                            self.select(Some(at));
+                        }
+                        Err(error) => {
+                            self.edited(Some(Err(error)));
+                        }
+                    }
+                }
+            }
             "note.dot" => self.dot(),
             "note.delete" => self.delete(),
             "file.save_pdf" => self.export(None),
@@ -994,19 +1009,19 @@ impl Viewer {
         }
     }
 
-    fn triplet(&mut self) {
+    fn tuplet(&mut self, actual: u32) {
         let Some(note) = self.selected else { return };
         let (length, empty) = self.length_at(note);
-        // Of an empty measure, the triplet takes one beat rather than all of it.
+        // Of an empty measure, the group takes one beat rather than all of it.
         if let (true, Some((value, dots)), Some(document)) = (empty, length, &mut self.document) {
             let result = document.set_length(note, value, dots);
             if !self.edited(Some(result)) {
                 return;
             }
         }
-        let result = self.document.as_mut().map(|d| d.triplet(note));
+        let result = self.document.as_mut().map(|d| d.tuplet(note, actual));
         if self.edited(result) {
-            // A note stays as the first of the three, so typing goes on to the second.
+            // A note stays as the first of the group, so typing goes on to the second.
             self.typed = self.document.as_ref().and_then(|d| d.name_of(note)).is_some_and(|n| !n.rest);
         }
     }
