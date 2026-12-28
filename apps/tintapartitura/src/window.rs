@@ -978,7 +978,9 @@ impl Viewer {
                 };
                 self.message = tr(self.lang, why).to_owned();
             }
-            Some(result) => self.edited(Some(result.map(drop))),
+            Some(result) => {
+                self.edited(Some(result.map(drop)));
+            }
             None => {}
         }
     }
