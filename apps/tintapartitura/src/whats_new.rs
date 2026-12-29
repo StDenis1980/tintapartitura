@@ -7,10 +7,14 @@ use crate::window::Viewer;
 use tintapartitura::text::tr;
 
 /// The version this list describes; a later one is shown by itself once again.
-pub const RELEASE: &str = "test29";
+pub const RELEASE: &str = "test30";
 
 /// Each change: a short title and a sentence.
 const NEWS: &[(&str, &str)] = &[
+    (
+        "Turns and mordents",
+        "Put them on a note from its properties; marks on one note no longer run into each other.",
+    ),
     (
         "Select several notes",
         "Shift with the arrow keys selects a run of notes, to copy, paste, delete or change together.",
