@@ -54,6 +54,9 @@ contents:
   - src: ${STAGE}/usr/bin/tintapartitura
     dst: /usr/bin/tintapartitura
     file_info: { mode: 0755 }
+  - src: ${STAGE}/usr/bin/tintapartitura-cli
+    dst: /usr/bin/tintapartitura-cli
+    file_info: { mode: 0755 }
   - src: ${STAGE}/usr/share/
     dst: /usr/share/
     type: tree

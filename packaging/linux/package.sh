@@ -60,7 +60,7 @@ BASENAME="$SLUG-$VERSION-linux-$ARCH"
 echo "==> Tinta Partitura $VERSION for Linux $ARCH ($FORMATS)"
 
 if [[ "$SKIP_BUILD" = 0 ]]; then
-  (cd "$ROOT" && cargo build --release --locked -p tintapartitura ${CROSS_TARGET:+--target "$CROSS_TARGET"})
+  (cd "$ROOT" && cargo build --release --locked -p tintapartitura -p tintapartitura-cli ${CROSS_TARGET:+--target "$CROSS_TARGET"})
 fi
 BIN="$CARGO_TARGET_DIR/${CROSS_TARGET:+$CROSS_TARGET/}release"
 WORK="$CARGO_TARGET_DIR/linux-package"
@@ -70,6 +70,9 @@ rm -rf "$WORK"
 # ---- stage an FHS tree (shared by every format) -------------------------------------------------
 install -Dm755 "$BIN/tintapartitura" "$STAGE/usr/bin/tintapartitura"
 strip "$STAGE/usr/bin/tintapartitura" 2>/dev/null || true
+# The command line, which AI assistants connect through (docs/mcp.md).
+install -Dm755 "$BIN/tintapartitura-cli" "$STAGE/usr/bin/tintapartitura-cli"
+strip "$STAGE/usr/bin/tintapartitura-cli" 2>/dev/null || true
 install -Dm644 "$HERE/$APP_ID.desktop" "$STAGE/usr/share/applications/$APP_ID.desktop"
 mkdir -p "$STAGE/usr/share/metainfo"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@DATE@/$BUILD_DATE/g" \

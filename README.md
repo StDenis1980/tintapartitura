@@ -28,7 +28,10 @@ on one page and starts at the first rest. Typing past the last measure adds one;
 empty measure and Ctrl+Shift+B removes the last one if it has no notes.
 
 AI assistants: `tintapartitura-cli mcp --automation-read-root DIR --automation-write-root DIR`,
-see [docs/mcp.md](docs/mcp.md).
+see [docs/mcp.md](docs/mcp.md). The installers carry `tintapartitura-cli` beside the program:
+`C:\Program Files\Tinta Partitura\` on Windows, `/usr/bin/` from the deb and rpm,
+`Tinta Partitura.app/Contents/MacOS/` on macOS, and `flatpak run
+--command=tintapartitura-cli io.github.stdenis1980.tintapartitura` from the Flatpak.
 
 Shift+A–G adds a note on top of the chord, and T ties the note to the next one (writing it first
 if a rest follows, also across the barline); T again takes the tie away.

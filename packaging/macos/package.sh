@@ -96,12 +96,12 @@ echo "==> $APP_TITLE $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: 
 if [[ "$SKIP_BUILD" = 0 ]]; then
   args=()
   for t in "${TARGETS[@]}"; do args+=(--target "$t"); done
-  (cd "$ROOT" && cargo build --release --locked -p tintapartitura "${args[@]}")
+  (cd "$ROOT" && cargo build --release --locked -p tintapartitura -p tintapartitura-cli "${args[@]}")
 fi
 
 rm -rf "$WORK"
 mkdir -p "$WORK/bin"
-for bin in tintapartitura; do
+for bin in tintapartitura tintapartitura-cli; do
   inputs=()
   for t in "${TARGETS[@]}"; do inputs+=("$CARGO_TARGET_DIR/$t/release/$bin"); done
   lipo -create -output "$WORK/bin/$bin" "${inputs[@]}"
@@ -151,6 +151,8 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/tintapartitura" "$APP/Contents/MacOS/$APP_TITLE"
+# The command line, which AI assistants connect through (docs/mcp.md).
+cp "$WORK/bin/tintapartitura-cli" "$APP/Contents/MacOS/tintapartitura-cli"
 cp "$ROOT/assets/icons/tinta-partitura.icns" "$APP/Contents/Resources/$APP_TITLE.icns"
 # Document icons, named by CFBundleTypeIconFile in Info.plist.in.
 cp "$ROOT"/assets/file-icons/*.icns "$APP/Contents/Resources/"
@@ -163,7 +165,8 @@ sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" -e "s/@B
 plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
-# Sign inside-out: the executable, then the bundle (no --deep on the final signature).
+# Sign inside-out: the executables, then the bundle (no --deep on the final signature).
+sign --options runtime "$APP/Contents/MacOS/tintapartitura-cli"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/$APP_TITLE"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"

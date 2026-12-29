@@ -610,10 +610,10 @@ impl Partitura {
         let mut parts = Vec::new();
         for entry in args.get("instruments").and_then(Value::as_array).ok_or("`instruments` is a list")? {
             let id = entry.get("instrument").and_then(Value::as_str).unwrap_or_default();
-            let instrument = INSTRUMENTS
-                .iter()
-                .find(|i| i.id == id)
-                .ok_or_else(|| format!("no such instrument: {id}"))?;
+            let instrument = INSTRUMENTS.iter().find(|i| i.id == id).ok_or_else(|| {
+                let known = INSTRUMENTS.iter().map(|i| i.id).collect::<Vec<_>>().join(", ");
+                format!("no such instrument: \"{id}\"; `instrument` is one of: {known}")
+            })?;
             let name = entry.get("name").and_then(Value::as_str).unwrap_or(instrument.name).to_owned();
             parts.push((instrument, name));
         }
