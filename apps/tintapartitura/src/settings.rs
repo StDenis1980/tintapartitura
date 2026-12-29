@@ -71,6 +71,8 @@ pub struct General {
     pub strip: bool,
     /// The files last opened or saved, the latest first.
     pub recent: Vec<String>,
+    /// The version whose list of changes was already shown.
+    pub seen_news: String,
 }
 
 impl Default for General {
@@ -85,6 +87,7 @@ impl Default for General {
             key_strip: true,
             strip: false,
             recent: Vec::new(),
+            seen_news: String::new(),
         }
     }
 }
@@ -140,7 +143,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 129] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 130] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
@@ -266,6 +269,7 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 129] = [
     ("app.shortcuts", "Keyboard Shortcuts…", Some("Cmd+Alt+K")),
     ("app.export_settings", "Export Settings…", None),
     ("app.import_settings", "Import Settings…", None),
+    ("app.whats_new", "What’s new", None),
     ("app.share", "Share Tinta Office", None),
     ("app.feedback", "Send feedback…", None),
     ("app.error_reports", "Send error reports automatically", None),

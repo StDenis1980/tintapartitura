@@ -151,6 +151,7 @@ fn items(tab: Tab) -> &'static [Item] {
         ],
         Tab::Help => &[
             Item("app.shortcuts", None, Some("Keyboard Shortcuts…")),
+            Item("app.whats_new", None, Some("What’s new")),
             Item("app.share", None, Some("Share Tinta Office")),
             Item("app.feedback", None, Some("Send feedback…")),
             Item("app.error_reports", None, Some("Send error reports automatically")),

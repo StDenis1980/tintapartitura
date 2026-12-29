@@ -97,6 +97,8 @@ pub struct Viewer {
     transposing: Option<(i8, Option<usize>)>,
     /// The part the "Save a part" dialog has chosen, while it is open.
     pub(crate) check: Option<crate::check_window::CheckWindow>,
+    /// Whether the list of changes is open.
+    pub(crate) news: bool,
     pub(crate) arrange: Option<crate::arrange_window::ArrangeWindow>,
     /// The name being typed for a new template.
     naming_template: Option<String>,
@@ -263,6 +265,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 transposing: None,
                 exporting_part: None,
                 check: None,
+                news: false,
                 arrange: None,
                 naming_template: None,
                 failed: None,
@@ -611,6 +614,7 @@ impl Viewer {
                     .update(|prefs| prefs.general.properties_panel = !prefs.general.properties_panel);
             }
 
+            "app.whats_new" => self.news = true,
             "app.search" => self.search = Some(Search::default()),
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
@@ -2086,6 +2090,7 @@ impl eframe::App for Viewer {
         self.transpose_dialog(ui.ctx());
         self.export_part_dialog(ui.ctx());
         self.check_window(ui.ctx());
+        self.whats_new(ui.ctx());
         self.name_template_dialog(ui.ctx());
         self.arrange_window(ui.ctx());
         self.failure_dialog(ui.ctx());

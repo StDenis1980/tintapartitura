@@ -22,6 +22,7 @@ mod theme;
 mod tinta_feedback;
 mod tinta_feedback_send;
 mod tinta_report;
+mod whats_new;
 mod window;
 mod words;
 
