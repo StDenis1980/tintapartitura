@@ -1125,7 +1125,7 @@ impl Tools for Partitura {
             tool(
                 "toggle_mark",
                 "Put or take a mark",
-                "Puts staccato, accent, tenuto, strong-accent (marcato), fermata, breath-mark, trill-mark, up-bow or down-bow on the note or chord, or takes it away if it is there.",
+                "Puts staccato, accent, tenuto, strong-accent (marcato), fermata, breath-mark, trill-mark, turn, inverted-turn, mordent, inverted-mordent, up-bow or down-bow on the note or chord, or takes it away if it is there.",
                 object(
                     note_props(json!({"mark": {"type": "string", "enum": craft_notation::MARKS}})),
                     &["part", "measure", "note", "mark"],

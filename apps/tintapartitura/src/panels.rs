@@ -22,7 +22,7 @@ const DYNAMICS: [(&str, &str); 6] = [
     ("note.dynamic_ff", "ff"),
 ];
 
-const MARKS: [(&str, &str); 9] = [
+const MARKS: [(&str, &str); 13] = [
     ("note.mark_staccato", "Staccato"),
     ("note.mark_accent", "Accent"),
     ("note.mark_tenuto", "Tenuto"),
@@ -30,6 +30,10 @@ const MARKS: [(&str, &str); 9] = [
     ("note.mark_fermata", "Fermata"),
     ("note.mark_breath-mark", "Breath mark"),
     ("note.mark_trill-mark", "Trill"),
+    ("note.mark_turn", "Turn"),
+    ("note.mark_inverted-turn", "Inverted turn"),
+    ("note.mark_mordent", "Mordent"),
+    ("note.mark_inverted-mordent", "Inverted mordent"),
     ("note.mark_up-bow", "Up bow"),
     ("note.mark_down-bow", "Down bow"),
 ];
