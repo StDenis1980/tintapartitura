@@ -406,6 +406,15 @@ impl Partitura {
             .1)
     }
 
+    fn copy_notes(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let end = |key: &str| note_at(args.get(key).ok_or_else(|| format!("`{key}` is missing"))?);
+        let (from, to) = (end("from")?, end("to")?);
+        Ok(self
+            .edit(at, |d| d.copy_notes(from, to).and_then(|phrase| d.paste_notes(at, &phrase)))?
+            .1)
+    }
+
     fn set_dynamic(&mut self, args: &Value) -> Result<Value, String> {
         let at = note_at(args)?;
         let mark = args.get("mark").and_then(Value::as_str).filter(|m| !m.is_empty());
@@ -1219,6 +1228,18 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "copy_notes",
+                "Copy notes",
+                "Writes the chords and rests from the note `from` to the note `to` (one part and voice) over what stands from the note given on. Grace notes and tuplets go only with whole measures.",
+                object(
+                    note_props(
+                        json!({"from": object(note_props(json!({})), &["part", "measure", "note"]), "to": object(note_props(json!({})), &["part", "measure", "note"])}),
+                    ),
+                    &["part", "measure", "note", "from", "to"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "set_dynamic",
                 "Put a dynamic mark",
                 "Puts a dynamic (pp to ff) under the note; an empty or left-out `mark`, or the mark that is there, takes it away.",
@@ -1509,6 +1530,7 @@ impl Tools for Partitura {
             "set_rehearsal" => self.set_rehearsal(args),
             "letter_rehearsals" => self.letter_rehearsals(args),
             "copy_measures" => self.copy_measures(args),
+            "copy_notes" => self.copy_notes(args),
             "set_dynamic" => self.set_dynamic(args),
             "set_lyric" => self.set_lyric(args),
             "set_chord_symbol" => self.set_chord_symbol(args),

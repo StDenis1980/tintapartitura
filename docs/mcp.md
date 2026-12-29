@@ -68,6 +68,7 @@ comes with the window's control channel.
 | `letter_rehearsals` | Rehearsal letters every so many measures, or after double bars |
 | `spread_chords` | The chords of a passage written out over instruments |
 | `combine_parts` | Several instruments gathered into chords of one |
+| `copy_notes` | Chords and rests from one note to another written elsewhere |
 | `check_score` | What a player would stop at before printing: range, gaps, ties, overlaps |
 | `export_parts` | every instrument's part as its own PDF in a write folder |
 | `export_parts` | Every instrument's part as its own PDF in a write folder |

@@ -8,8 +8,8 @@ use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
 use craft_notation::CLEFS;
 use craft_notation::{
-    ChangeKind, Clip, DirectionKind, EditError, Editor, Finding, Instrument, LineKind, NoteRef, NoteValue, Pitch, PitchChange, Step,
-    usual_range,
+    ChangeKind, Clip, DirectionKind, EditError, Editor, Finding, Instrument, LineKind, NoteRef, NoteValue, Phrase, Pitch, PitchChange,
+    Step, usual_range,
 };
 use resvg::{tiny_skia, usvg};
 
@@ -187,6 +187,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::RepeatBar => "a repeat already ends this measure",
         EditError::ClipTooLong => "there are not enough measures left for what was copied",
         EditError::ArrangeParts => "choose instruments with one staff each",
+        EditError::PhraseSigns => "grace notes and tuplets are copied only with whole measures",
         EditError::ArrangeVoices(measure) => {
             let text = "measure {measure} has a second voice or staff: the parts cannot be rearranged there";
             return text::fill(lang, text, "measure", &measure.to_string());
@@ -693,6 +694,45 @@ impl Document {
     /// See [`Editor::paste_measures`].
     pub fn paste_measures(&mut self, part: usize, first: usize, clip: &Clip) -> Result<(), Error> {
         self.editor.paste_measures(part, first, clip)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::run`].
+    pub fn run(&self, a: NoteRef, b: NoteRef) -> Vec<NoteRef> {
+        self.editor.run(a, b)
+    }
+
+    /// See [`Editor::whole_measures`].
+    pub fn whole_measures(&self, a: NoteRef, b: NoteRef) -> bool {
+        self.editor.whole_measures(a, b)
+    }
+
+    /// See [`Editor::copy_notes`].
+    pub fn copy_notes(&self, a: NoteRef, b: NoteRef) -> Result<Phrase, Error> {
+        Ok(self.editor.copy_notes(a, b)?)
+    }
+
+    /// See [`Editor::paste_notes`].
+    pub fn paste_notes(&mut self, at: NoteRef, phrase: &Phrase) -> Result<(), Error> {
+        self.editor.paste_notes(at, phrase)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::delete_notes`].
+    pub fn delete_notes(&mut self, a: NoteRef, b: NoteRef) -> Result<(), Error> {
+        self.editor.delete_notes(a, b)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::change_pitches`].
+    pub fn change_pitches(&mut self, a: NoteRef, b: NoteRef, change: PitchChange) -> Result<(), Error> {
+        self.editor.change_pitches(a, b, change)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_marks`].
+    pub fn toggle_marks(&mut self, a: NoteRef, b: NoteRef, mark: &str) -> Result<(), Error> {
+        self.editor.toggle_marks(a, b, mark)?;
         self.laid_out_again()
     }
 

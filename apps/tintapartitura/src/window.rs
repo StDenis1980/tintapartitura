@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use craft_keymap::{CommandRef, Keymap};
-use craft_notation::{Clip, LineKind, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{Clip, LineKind, NoteRef, NoteValue, Phrase, PitchChange, Step};
 use craft_settings::SettingsStore;
 use eframe::egui;
 use tintapartitura::recovery::{self, Keeper};
@@ -31,16 +31,23 @@ pub const LENGTHS: [(&str, NoteValue); 6] = [
     ("note.length_32", NoteValue::N32),
 ];
 
+/// What was copied: whole measures with all that is in them, or a run of notes.
+#[derive(Clone)]
+pub enum Copied {
+    Measures(Clip),
+    Notes(Phrase),
+}
+
 pub struct Viewer {
     fonts: Result<Fonts, String>,
     pub document: Option<Document>,
     /// Where the open score was read from, and where Save writes.
     pub path: Option<PathBuf>,
     pub selected: Option<NoteRef>,
-    /// The measure at the other end of a passage, picked with Shift.
-    pub until: Option<usize>,
-    /// The measures last copied.
-    pub clip: Option<Clip>,
+    /// The note at the other end of a run, picked with Shift.
+    pub until: Option<NoteRef>,
+    /// What was last copied.
+    pub clip: Option<Copied>,
     /// The selected note has just been written, so the next letter goes to the one after it.
     typed: bool,
     /// The length notes are written with while typing goes on.
@@ -101,7 +108,7 @@ enum Leave {
 fn changes_notes(command: &str) -> bool {
     let moves = matches!(
         command,
-        "note.first" | "note.previous" | "note.next" | "note.line_above" | "note.line_below"
+        "note.first" | "note.previous" | "note.next" | "note.extend_previous" | "note.extend_next" | "note.line_above" | "note.line_below"
     );
     (command.starts_with("note.") && !moves) || command.starts_with("measure.") || matches!(command, "edit.paste" | "score.transpose")
 }
@@ -387,26 +394,10 @@ impl Viewer {
             }
             "edit.undo" => self.history(false),
             "edit.redo" => self.history(true),
-            "edit.copy" => {
-                if let (Some(note), Some((first, last)), Some(document)) = (self.selected, self.passage(), &self.document) {
-                    match document.copy_measures(note.part, first, last) {
-                        Ok(clip) => {
-                            self.clip = Some(clip);
-                            // The system reports a paste only when its clipboard holds text.
-                            ctx.copy_text(tr(self.lang, "Measure").to_owned());
-                        }
-                        Err(error) => {
-                            self.edited(Some(Err(error)));
-                        }
-                    }
-                }
-            }
-            "edit.paste" => {
-                if let (Some(note), Some((first, _)), Some(clip)) = (self.selected, self.passage(), self.clip.clone()) {
-                    let result = self.document.as_mut().map(|d| d.paste_measures(note.part, first, &clip));
-                    self.edited(result);
-                }
-            }
+            "edit.copy" => self.copy(ctx),
+            "edit.paste" => self.paste(),
+            "note.extend_previous" => self.extend_selection(false),
+            "note.extend_next" => self.extend_selection(true),
             "note.first" => {
                 if let Some(note) = self.document.as_ref().and_then(|d| d.first_in(0, 0)) {
                     self.reveal = true;
@@ -521,7 +512,7 @@ impl Viewer {
                         _ => LineKind::Pedal,
                     };
                     // Over a passage picked with Shift, from whichever end comes first.
-                    let other = self.until.unwrap_or(note.measure);
+                    let other = self.until.map_or(note.measure, |n| n.measure);
                     let from = if other < note.measure {
                         self.document.as_ref().and_then(|d| d.first_in(note.part, other))
                     } else {
@@ -560,7 +551,11 @@ impl Viewer {
             _ if command.starts_with("note.mark_") => {
                 if let Some(note) = self.selected {
                     let mark = command.trim_start_matches("note.mark_");
-                    let result = self.document.as_mut().map(|d| d.toggle_mark(note, mark));
+                    let run = self.range();
+                    let result = self.document.as_mut().map(|d| match run {
+                        Some((a, b)) => d.toggle_marks(a, b, mark),
+                        None => d.toggle_mark(note, mark),
+                    });
                     self.edited(result);
                 }
             }
@@ -1060,7 +1055,78 @@ impl Viewer {
         self.pages = std::iter::repeat_with(|| None).take(count).collect();
     }
 
+    /// The two ends of the run picked, when more than one note is.
+    pub fn range(&self) -> Option<(NoteRef, NoteRef)> {
+        Some((self.selected?, self.until.filter(|n| Some(*n) != self.selected)?))
+    }
+
+    fn copy(&mut self, ctx: &egui::Context) {
+        let (Some(note), Some((first, last)), Some(document)) = (self.selected, self.passage(), &self.document) else {
+            return;
+        };
+        // A run of whole measures is copied as measures: words and lines come with them.
+        let copied = match self.range().filter(|(a, b)| !document.whole_measures(*a, *b)) {
+            Some((a, b)) => document.copy_notes(a, b).map(Copied::Notes),
+            None => document.copy_measures(note.part, first, last).map(Copied::Measures),
+        };
+        match copied {
+            Ok(copied) => {
+                self.clip = Some(copied);
+                // The system reports a paste only when its clipboard holds text.
+                ctx.copy_text(tr(self.lang, "Measure").to_owned());
+            }
+            Err(error) => {
+                self.edited(Some(Err(error)));
+            }
+        }
+    }
+
+    fn paste(&mut self) {
+        let (Some(note), Some((first, _)), Some(copied)) = (self.selected, self.passage(), self.clip.clone()) else {
+            return;
+        };
+        // Notes go from the earlier end of what is selected.
+        let start = match (self.range(), &self.document) {
+            (Some((a, b)), Some(document)) => document.run(a, b).first().copied().unwrap_or(note),
+            _ => note,
+        };
+        let result = self.document.as_mut().map(|d| match &copied {
+            Copied::Measures(clip) => d.paste_measures(note.part, first, clip),
+            Copied::Notes(phrase) => d.paste_notes(start, phrase),
+        });
+        if self.edited(result) && matches!(copied, Copied::Notes(_)) {
+            self.select(Some(start));
+        }
+    }
+
+    /// Takes the next note or rest of the part into the run, or the one before.
+    fn extend_selection(&mut self, forward: bool) {
+        let (Some(document), Some(selected)) = (&self.document, self.selected) else {
+            return;
+        };
+        let mut end = self.until.unwrap_or(selected);
+        // The other notes of a chord add nothing: step on until the run changes.
+        let before = document.run(selected, end);
+        while let Some(next) = document
+            .neighbour(Some(end), forward)
+            .filter(|n| n.part == selected.part && *n != end)
+        {
+            end = next;
+            if document.run(selected, end) != before {
+                self.reveal = true;
+                self.until = Some(end);
+                self.typed = false;
+                break;
+            }
+        }
+    }
+
     fn change(&mut self, change: PitchChange) {
+        if let Some((a, b)) = self.range() {
+            let result = self.document.as_mut().map(|d| d.change_pitches(a, b, change));
+            self.edited(result);
+            return;
+        }
         let result = match (&mut self.document, self.selected) {
             (Some(document), Some(note)) => Some(document.change_pitch(note, change)),
             _ => None,
@@ -1083,6 +1149,12 @@ impl Viewer {
                     .is_some_and(|n| self.document.as_ref().is_none_or(|d| d.name_of(n).is_none()))
                 {
                     self.selected = None;
+                }
+                if self
+                    .until
+                    .is_some_and(|n| self.selected.is_none() || self.document.as_ref().is_none_or(|d| d.name_of(n).is_none()))
+                {
+                    self.until = None;
                 }
                 true
             }
@@ -1158,6 +1230,7 @@ impl Viewer {
     }
 
     fn write(&mut self, step: Step) {
+        self.until = None;
         if !self.advance() {
             return;
         }
@@ -1240,6 +1313,14 @@ impl Viewer {
     }
 
     fn delete(&mut self) {
+        if let Some((a, b)) = self.range() {
+            let start = self.document.as_ref().and_then(|d| d.run(a, b).first().copied());
+            let result = self.document.as_mut().map(|d| d.delete_notes(a, b));
+            if self.edited(result) {
+                self.select(start);
+            }
+            return;
+        }
         let result = match (&mut self.document, self.selected) {
             (Some(document), Some(note)) => Some(document.delete(note)),
             _ => None,
@@ -1259,14 +1340,17 @@ impl Viewer {
     /// The first and last of the measures picked.
     pub fn passage(&self) -> Option<(usize, usize)> {
         let here = self.selected?.measure;
-        let other = self.until.unwrap_or(here);
+        let other = self.until.map_or(here, |n| n.measure);
         Some((here.min(other), here.max(other)))
     }
 
-    /// Selects what was clicked; with Shift, in the same part, the passage reaches to it instead.
+    /// Selects what was clicked; with Shift, in the same part, the run reaches to it instead.
     pub fn clicked(&mut self, note: NoteRef, shift: bool) {
         match self.selected {
-            Some(selected) if shift && selected.part == note.part => self.until = Some(note.measure),
+            Some(selected) if shift && selected.part == note.part => {
+                self.until = Some(note);
+                self.typed = false;
+            }
             _ => self.select(Some(note)),
         }
     }
@@ -1276,6 +1360,7 @@ impl Viewer {
         match if forward { document.redo() } else { document.undo() } {
             Ok(true) => {
                 self.typed = false;
+                self.until = None;
                 self.redraw();
             }
             Ok(false) => {}
@@ -1720,6 +1805,18 @@ impl Viewer {
         let size = egui::vec2(width, height) * self.zoom;
         let scale = self.zoom * ui.pixels_per_point();
         let chosen = self.selected.and_then(|note| document.place_of(note));
+        // The other notes of a run are marked too.
+        let run: Vec<(usize, f32, f32)> = self
+            .range()
+            .map(|(a, b)| {
+                document
+                    .run(a, b)
+                    .into_iter()
+                    .filter(|n| Some(*n) != self.selected)
+                    .filter_map(|n| document.place_of(n))
+                    .collect()
+            })
+            .unwrap_or_default();
         let reveal = std::mem::take(&mut self.reveal);
         let ghost = self.ghost();
         let next = self.next_length();
@@ -1778,6 +1875,12 @@ impl Viewer {
                         ui.painter()
                             .rect_stroke(mark, 3.0, egui::Stroke::new(2.0, colour), egui::StrokeKind::Outside);
                     }
+                    for (_, x, y) in run.iter().filter(|n| n.0 == index) {
+                        let mark =
+                            egui::Rect::from_center_size(rect.min + egui::vec2(*x, *y) * self.zoom, egui::vec2(12.0, 10.0) * self.zoom);
+                        ui.painter()
+                            .rect_stroke(mark, 3.0, egui::Stroke::new(2.0, colour), egui::StrokeKind::Outside);
+                    }
                     if let Some((_, x, y)) = ghost.filter(|g| g.0 == index) {
                         draw_ghost(ui.painter(), rect.min + egui::vec2(x, y) * self.zoom, unit, colour, next);
                     }
@@ -1808,6 +1911,14 @@ impl Viewer {
             let text = tr(lang, "Click a note or a rest to write there.");
             return (tr(lang, "Nothing selected").to_owned(), text.to_owned());
         };
+        if let (Some((a, b)), Some(document)) = (self.range(), self.document.as_ref()) {
+            let count = document.run(a, b).len();
+            let heading = fill(lang, "Selected: {count}", "count", &count.to_string());
+            return (
+                heading,
+                tr(lang, "Pitch keys, marks, Delete and copying work on all of them.").to_owned(),
+            );
+        }
         let place = |heading: String| {
             if name.part.is_empty() {
                 heading
