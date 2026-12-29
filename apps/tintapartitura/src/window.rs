@@ -38,6 +38,19 @@ pub enum Copied {
     Notes(Phrase),
 }
 
+/// A note head held with the mouse, and how many staff steps up it has been taken.
+struct Drag {
+    note: NoteRef,
+    from: egui::Pos2,
+    steps: i8,
+}
+
+/// The staff steps (a line to the space next to it) in moving `up` points where the staff
+/// space is `space` points.
+fn steps_of(up: f32, space: f32) -> i8 {
+    (2.0 * up / space.max(1.0)).round().clamp(-21.0, 21.0) as i8
+}
+
 pub struct Viewer {
     fonts: Result<Fonts, String>,
     pub document: Option<Document>,
@@ -46,6 +59,8 @@ pub struct Viewer {
     pub selected: Option<NoteRef>,
     /// The note at the other end of a run, picked with Shift.
     pub until: Option<NoteRef>,
+    /// The note being dragged.
+    drag: Option<Drag>,
     /// What was last copied.
     pub clip: Option<Copied>,
     /// The selected note has just been written, so the next letter goes to the one after it.
@@ -219,6 +234,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 path: None,
                 selected: None,
                 clip: None,
+                drag: None,
                 until: None,
                 typed: false,
                 pen: None,
@@ -1825,6 +1841,7 @@ impl Viewer {
         let unit = document.unit() * self.zoom;
         let strip = document.is_strip();
         let mut clicked = None;
+        let mut dropped = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let layout = if strip {
                 egui::Layout::left_to_right(egui::Align::Min)
@@ -1839,7 +1856,41 @@ impl Viewer {
                 // The pieces of one line touch.
                 ui.spacing_mut().item_spacing.x = 0.0;
                 for (index, drawn) in self.pages.iter_mut().enumerate() {
-                    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    let note_under = |at: egui::Pos2| {
+                        let at = (at - rect.min) / self.zoom;
+                        document.note_at(index, at.x, at.y)
+                    };
+                    // Only a note can be dragged; elsewhere a drag scrolls the pages.
+                    let held = self.drag.is_some()
+                        || ui
+                            .input(|i| i.pointer.press_origin().or_else(|| i.pointer.hover_pos()))
+                            .filter(|at| rect.contains(*at))
+                            .and_then(note_under)
+                            .and_then(|n| document.name_of(n))
+                            .is_some_and(|n| !n.rest);
+                    let sense = if held {
+                        egui::Sense::click_and_drag()
+                    } else {
+                        egui::Sense::click()
+                    };
+                    let response = ui.interact(rect, ui.scope_id().with(("sheet", index)), sense);
+                    if response.drag_started()
+                        && let Some(from) = ui.input(|i| i.pointer.press_origin())
+                        && let Some(note) = note_under(from).filter(|n| document.name_of(*n).is_some_and(|n| !n.rest))
+                    {
+                        self.drag = Some(Drag { note, from, steps: 0 });
+                    }
+                    if let Some(drag) = &mut self.drag {
+                        if response.dragged()
+                            && let Some(now) = response.interact_pointer_pos()
+                        {
+                            drag.steps = steps_of(drag.from.y - now.y, unit);
+                        }
+                        if response.drag_stopped() {
+                            dropped = self.drag.take().map(|d| (d.note, d.steps));
+                        }
+                    }
                     if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked()) {
                         let at = (at - rect.min) / self.zoom;
                         clicked = Some(document.note_at(index, at.x, at.y));
@@ -1875,6 +1926,17 @@ impl Viewer {
                         ui.painter()
                             .rect_stroke(mark, 3.0, egui::Stroke::new(2.0, colour), egui::StrokeKind::Outside);
                     }
+                    // Where the held note would land.
+                    if let Some(drag) = self.drag.as_ref().filter(|d| d.steps != 0)
+                        && let Some((_, x, y)) = document.place_of(drag.note).filter(|p| p.0 == index)
+                    {
+                        let landing = rect.min + egui::vec2(x, y) * self.zoom - egui::vec2(0.0, f32::from(drag.steps) * unit / 2.0);
+                        let length = document
+                            .name_of(drag.note)
+                            .and_then(|n| n.length)
+                            .map_or(NoteValue::Quarter, |l| l.0);
+                        draw_ghost(ui.painter(), landing, unit, colour, length);
+                    }
                     for (_, x, y) in run.iter().filter(|n| n.0 == index) {
                         let mark =
                             egui::Rect::from_center_size(rect.min + egui::vec2(*x, *y) * self.zoom, egui::vec2(12.0, 10.0) * self.zoom);
@@ -1890,6 +1952,16 @@ impl Viewer {
                 }
             });
         });
+        if let Some((note, steps)) = dropped.filter(|d| d.1 != 0) {
+            // A note of the run takes the whole run with it.
+            let in_run = self
+                .range()
+                .is_some_and(|(a, b)| self.document.as_ref().is_some_and(|d| d.run(a, b).contains(&note)));
+            if !in_run {
+                self.select(Some(note));
+            }
+            self.change(PitchChange::Step(steps));
+        }
         if let Some(note) = clicked {
             match note {
                 Some(note) => self.clicked(note, ui.input(|input| input.modifiers.shift)),
