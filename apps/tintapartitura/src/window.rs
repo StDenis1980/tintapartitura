@@ -306,22 +306,22 @@ impl Viewer {
             return;
         }
         let lang = self.lang;
-        egui::Modal::new(egui::Id::unique("error reports")).show(ctx, |ui| {
-            ui.set_max_width(460.0);
-            ui.heading(tr(lang, "Send error reports automatically?"));
-            ui.add_space(8.0);
-            ui.label(tr(lang, "When the app crashes or stops responding, it can send a report so the problem gets fixed without you writing to us. A report holds the app version, the system, the language and where in the code the error happened. Never the text of your documents, file names, folders, e-mail addresses or passwords."));
-            ui.add_space(6.0);
-            ui.label(tr(lang, "Reports go to Tinta Office (report.tintaoffice.com, stored in the EU) and are deleted after 90 days. You can change this at any time on the Help tab and delete your reports from the server there. Details: tintaoffice.com/aviso-legal"));
-            ui.add_space(12.0);
-            ui.horizontal(|ui| {
-                for (answer, word) in [(true, "Yes, send reports"), (false, "No")] {
-                    if ui.button(tr(lang, word)).clicked() {
-                        self.set_reports(|reports| reports.consent = Some(answer));
-                    }
-                }
-            });
-        });
+        let card = crate::tinta_consent_card::Card {
+            lang: I18N.code(lang),
+            app: "Tinta Partitura",
+            accent: None,
+            title: tr(lang, "Send error reports automatically?"),
+            yes: tr(lang, "Yes, send reports"),
+            no: tr(lang, "No"),
+            rights: tr(
+                lang,
+                "Reports go to Tinta Office (report.tintaoffice.com, stored in the EU) and are deleted after 90 days. You can change this at any time on the Help tab and delete your reports from the server there. Details: tintaoffice.com/aviso-legal",
+            ),
+            log: false,
+        };
+        if let Some(answer) = crate::tinta_consent_card::ask(ctx, &card) {
+            self.set_reports(|reports| reports.consent = Some(answer));
+        }
     }
 
     /// Changes the choice about error reports and writes it at once, so it holds even if the app
