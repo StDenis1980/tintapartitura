@@ -177,6 +177,28 @@ fn files_outside_the_folders_are_refused_and_a_page_can_be_seen() {
     assert!(!failed, "{pdf}");
     assert!(std::fs::read(work.join("song.pdf")).unwrap().starts_with(b"%PDF"));
     assert!(s.call("export_pdf", json!({"path": "song.pdf"})).1, "a PDF is never replaced");
+
+    assert!(s.call("export_parts", json!({"folder": outside.to_str().unwrap()})).1);
+    let (check, failed) = s.call("check_score", json!({}));
+    assert!(!failed && !check.to_string().contains("outside"), "{check}");
+    let (check, _) = s.call(
+        "check_score",
+        json!({"ranges": [{"instrument": "flute", "low": "C6", "high": "C7"}]}),
+    );
+    assert!(check.to_string().contains("outside"), "{check}");
+    assert!(!s.call("save_template", json!({"path": "band.musicxml"})).1);
+    let (made, failed) = s.call(
+        "new_from_template",
+        json!({"path": "band.musicxml", "measures": 3, "title": "Next"}),
+    );
+    assert!(!failed && made.to_string().contains("Next"), "{made}");
+    let (placed, failed) = s.call("letter_rehearsals", json!({"every": 2}));
+    assert!(!failed && placed.to_string().contains("placed"), "{placed}");
+    let (spread, failed) = s.call("spread_chords", json!({"part": 1, "to": [1], "first": 1}));
+    assert!(!failed, "{spread}");
+    let (parts, failed) = s.call("export_parts", json!({}));
+    assert!(!failed, "{parts}");
+    assert!(s.call("export_parts", json!({})).1, "a part is never replaced");
 }
 
 #[test]

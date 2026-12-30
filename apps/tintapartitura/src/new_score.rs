@@ -35,12 +35,23 @@ pub struct NewScoreDialog {
     fifths: i8,
     meter: (u8, u8),
     measures: u32,
+    /// The names of the kept templates, and the one chosen.
+    templates: Vec<String>,
+    template: Option<String>,
 }
 
 pub enum Answer {
     Open,
     Cancel,
     Create(String),
+    FromTemplate {
+        name: String,
+        title: String,
+        composer: String,
+        measures: u32,
+    },
+    /// The person asks to delete the template.
+    Forget(String),
 }
 
 impl Default for NewScoreDialog {
@@ -52,6 +63,8 @@ impl Default for NewScoreDialog {
             fifths: 0,
             meter: (4, 4),
             measures: 16,
+            templates: Vec::new(),
+            template: None,
         }
     }
 }
@@ -67,6 +80,20 @@ pub fn key_label(fifths: i8) -> String {
 }
 
 impl NewScoreDialog {
+    /// The window, offering the kept templates.
+    pub fn with_templates(templates: Vec<String>) -> Self {
+        Self {
+            templates,
+            ..Self::default()
+        }
+    }
+
+    /// Takes a deleted template off the list.
+    pub fn forget(&mut self, name: &str) {
+        self.templates.retain(|t| t != name);
+        self.template = None;
+    }
+
     pub fn show(&mut self, ctx: &egui::Context, lang: Lang) -> Answer {
         let mut answer = Answer::Open;
         let response = egui::Modal::new(egui::Id::unique("new score")).show(ctx, |ui| {
@@ -76,10 +103,39 @@ impl NewScoreDialog {
                 .num_columns(2)
                 .spacing([12.0, 8.0])
                 .show(ui, |ui| {
+                    if !self.templates.is_empty() {
+                        let label = ui.label(tr(lang, "Template"));
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("template")
+                                .width(220.0)
+                                .selected_text(self.template.clone().unwrap_or_else(|| tr(lang, "None").to_owned()))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.template, None, tr(lang, "None"));
+                                    for name in &self.templates {
+                                        ui.selectable_value(&mut self.template, Some(name.clone()), name);
+                                    }
+                                })
+                                .response
+                                .labelled_by(label.id);
+                            if let Some(name) = &self.template
+                                && ui.button(tr(lang, "Delete")).clicked()
+                            {
+                                answer = Answer::Forget(name.clone());
+                            }
+                        });
+                        ui.end_row();
+                    }
+
                     for (label, text) in [(tr(lang, "Title"), &mut self.title), (tr(lang, "Composer"), &mut self.composer)] {
                         let label = ui.label(label);
                         ui.add(egui::TextEdit::singleline(text).desired_width(300.0)).labelled_by(label.id);
                         ui.end_row();
+                    }
+
+                    // A template says who plays, in what key and time.
+                    if self.template.is_some() {
+                        self.length(ui, lang);
+                        return;
                     }
 
                     ui.label(tr(lang, "Instruments"));
@@ -117,17 +173,12 @@ impl NewScoreDialog {
                         .labelled_by(label.id);
                     ui.end_row();
 
-                    let label = ui.label(tr(lang, "Measures"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::DragValue::new(&mut self.measures).range(1..=2000))
-                            .labelled_by(label.id);
-                        ui.weak(tr(lang, "More are added as you write."));
-                    });
-                    ui.end_row();
+                    self.length(ui, lang);
                 });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                let create = ui.add_enabled(!self.parts.is_empty(), egui::Button::new(tr(lang, "Create")));
+                let ready = self.template.is_some() || !self.parts.is_empty();
+                let create = ui.add_enabled(ready, egui::Button::new(tr(lang, "Create")));
                 if create.clicked() {
                     answer = self.created(lang);
                 }
@@ -138,13 +189,26 @@ impl NewScoreDialog {
         });
         if matches!(answer, Answer::Open) {
             // Enter creates from anywhere in the window but a button, which it presses.
-            if ctx.input(|input| input.key_pressed(egui::Key::Enter)) && ctx.memory(|m| m.focused()).is_none() && !self.parts.is_empty() {
+            if ctx.input(|input| input.key_pressed(egui::Key::Enter))
+                && ctx.memory(|m| m.focused()).is_none()
+                && (self.template.is_some() || !self.parts.is_empty())
+            {
                 answer = self.created(lang);
             } else if response.should_close() {
                 answer = Answer::Cancel;
             }
         }
         answer
+    }
+
+    fn length(&mut self, ui: &mut egui::Ui, lang: Lang) {
+        let label = ui.label(tr(lang, "Measures"));
+        ui.horizontal(|ui| {
+            ui.add(egui::DragValue::new(&mut self.measures).range(1..=2000))
+                .labelled_by(label.id);
+            ui.weak(tr(lang, "More are added as you write."));
+        });
+        ui.end_row();
     }
 
     fn instruments(&mut self, ui: &mut egui::Ui, lang: Lang) {
@@ -158,7 +222,7 @@ impl NewScoreDialog {
                     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &tip));
                     response.clicked()
                 };
-                if button(ui, true, "✕", "Remove {name}") {
+                if button(ui, true, "×", "Remove {name}") {
                     remove = Some(i);
                 }
                 if button(ui, i > 0, "⏶", "Move {name} up") {
@@ -186,6 +250,14 @@ impl NewScoreDialog {
     fn created(&self, lang: Lang) -> Answer {
         let title = self.title.trim();
         let title = if title.is_empty() { tr(lang, "Untitled score") } else { title };
+        if let Some(name) = &self.template {
+            return Answer::FromTemplate {
+                name: name.clone(),
+                title: title.to_owned(),
+                composer: self.composer.trim().to_owned(),
+                measures: self.measures,
+            };
+        }
         let names = staff_names(lang, &self.parts);
         let score = NewScore {
             title,

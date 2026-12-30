@@ -43,7 +43,14 @@ fn items(tab: Tab) -> &'static [Item] {
             DIVIDER,
             Item("file.save", None, Some("Save")),
             Item("file.save_as", None, Some("Save As…")),
+            Item("file.save_template", None, Some("Save as template…")),
+            Item("score.info", None, Some("Title and composer…")),
+            Item("score.page", None, Some("Page setup…")),
+            Item("score.transpose", None, Some("Transpose…")),
             Item("file.save_pdf", None, Some("Save as PDF…")),
+            Item("file.save_part_pdf", None, Some("Save a part as PDF…")),
+            Item("file.save_all_parts", None, Some("Save all parts as PDF…")),
+            Item("score.check", None, Some("Check before printing…")),
             Item("file.print", None, Some("Print…")),
             DIVIDER,
             Item("app.export_settings", None, Some("Export Settings…")),
@@ -52,6 +59,8 @@ fn items(tab: Tab) -> &'static [Item] {
         Tab::Home => &[
             Item("edit.undo", None, Some("Undo")),
             Item("edit.redo", None, Some("Redo")),
+            Item("edit.copy", None, Some("Copy")),
+            Item("edit.paste", None, Some("Paste")),
             DIVIDER,
             Item("note.length_1", Some('\u{E1D2}'), None),
             Item("note.length_2", Some('\u{E1D3}'), None),
@@ -70,13 +79,54 @@ fn items(tab: Tab) -> &'static [Item] {
         ],
         Tab::Notes => &[
             Item("note.triplet", None, Some("Triplet")),
+            Item("note.quintuplet", None, Some("Quintuplet")),
+            Item("note.sextuplet", None, Some("Sextuplet")),
+            Item("note.grace", None, Some("Grace note")),
+            Item("note.second_voice", None, Some("Second voice")),
             Item("note.delete", None, Some("Delete note")),
+            DIVIDER,
+            Item("note.spread_chords", None, Some("Spread chords…")),
+            Item("note.combine_parts", None, Some("Combine into chords…")),
             DIVIDER,
             Item("note.slur", None, Some("Slur")),
             Item("note.unslur", None, Some("Remove slur")),
             DIVIDER,
+            Item("note.text", None, Some("Text")),
+            Item("note.tempo", None, Some("Tempo")),
             Item("note.lyric", None, Some("Lyrics")),
             Item("note.chord_symbol", None, Some("Chord symbol")),
+            DIVIDER,
+            Item("note.mark_staccato", None, Some("Staccato")),
+            Item("note.mark_accent", None, Some("Accent")),
+            Item("note.mark_tenuto", None, Some("Tenuto")),
+            Item("note.mark_strong-accent", None, Some("Marcato")),
+            Item("note.mark_fermata", None, Some("Fermata")),
+            Item("note.mark_breath-mark", None, Some("Breath mark")),
+            Item("note.mark_trill-mark", None, Some("Trill")),
+            Item("note.mark_turn", None, Some("Turn")),
+            Item("note.mark_inverted-turn", None, Some("Inverted turn")),
+            Item("note.mark_mordent", None, Some("Mordent")),
+            Item("note.mark_inverted-mordent", None, Some("Inverted mordent")),
+            Item("note.mark_up-bow", None, Some("Up bow")),
+            Item("note.mark_down-bow", None, Some("Down bow")),
+            DIVIDER,
+            Item("note.crescendo", None, Some("Crescendo")),
+            Item("note.diminuendo", None, Some("Diminuendo")),
+            Item("note.line_8va", None, Some("8va line")),
+            Item("note.line_8vb", None, Some("8vb line")),
+            Item("note.pedal_line", None, Some("Pedal line")),
+            Item("measure.repeat_start", None, Some("Start repeat")),
+            Item("measure.repeat_end", None, Some("End repeat")),
+            Item("measure.ending_1", None, Some("First ending")),
+            Item("measure.ending_2", None, Some("Second ending")),
+            Item("measure.rehearsal", None, Some("Rehearsal mark")),
+            Item("measure.letters_every_8", None, Some("Letters every 8 measures")),
+            Item("measure.letters_at_double_bars", None, Some("Letters after double bars")),
+            Item("measure.double_bar", None, Some("Double bar")),
+            Item("measure.segno", None, Some("Segno")),
+            Item("measure.coda", None, Some("Coda")),
+            Item("measure.system_break", None, Some("New line")),
+            Item("measure.page_break", None, Some("New page")),
             DIVIDER,
             Item("note.dynamic_pp", None, Some("pp")),
             Item("note.dynamic_p", None, Some("p")),
@@ -86,6 +136,8 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.dynamic_ff", None, Some("ff")),
             DIVIDER,
             Item("measure.add", None, Some("Add measure")),
+            Item("measure.insert", None, Some("Insert measure before")),
+            Item("measure.delete", None, Some("Delete measure")),
             Item("measure.remove", None, Some("Remove last measure")),
         ],
         Tab::View => &[
@@ -95,6 +147,7 @@ fn items(tab: Tab) -> &'static [Item] {
             DIVIDER,
             Item("view.page", None, Some("Show pages")),
             Item("view.strip", None, Some("Show as one line")),
+            Item("view.concert", None, Some("Concert pitch")),
             DIVIDER,
             Item("view.keys", None, Some("Note keys")),
             Item("view.parts", None, Some("Parts panel")),
@@ -102,6 +155,7 @@ fn items(tab: Tab) -> &'static [Item] {
         ],
         Tab::Help => &[
             Item("app.shortcuts", None, Some("Keyboard Shortcuts…")),
+            Item("app.whats_new", None, Some("What’s new")),
             Item("app.share", None, Some("Share Tinta Office")),
             Item("app.feedback", None, Some("Send feedback…")),
             Item("app.error_reports", None, Some("Send error reports automatically")),
@@ -126,6 +180,10 @@ pub fn add_music_font(ctx: &egui::Context) {
     });
     fonts.font_data.insert(MUSIC.into(), font.into());
     fonts.families.insert(egui::FontFamily::Name(MUSIC.into()), vec![MUSIC.into()]);
+    // The text fonts have no flats or sharps.
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        fonts.families.entry(family).or_default().push(MUSIC.into());
+    }
     ctx.set_fonts(fonts);
 }
 
@@ -146,13 +204,44 @@ impl Viewer {
         match command {
             "edit.undo" => open.is_some_and(|d| d.can_undo()),
             "edit.redo" => open.is_some_and(|d| d.can_redo()),
+            "edit.copy" => note.is_some(),
+            "edit.paste" => note.is_some() && self.clip.is_some(),
             "file.save" => open.is_some_and(|d| d.is_modified()),
-            "file.save_as" | "file.save_pdf" | "measure.add" | "measure.remove" => open.is_some(),
+            "score.info"
+            | "score.page"
+            | "score.transpose"
+            | "file.save_as"
+            | "file.save_pdf"
+            | "file.save_part_pdf"
+            | "file.save_all_parts"
+            | "score.check"
+            | "note.spread_chords"
+            | "note.combine_parts"
+            | "file.save_template"
+            | "measure.add"
+            | "measure.remove" => open.is_some(),
             "app.error_reports" => crate::tinta_report::available(),
             "app.forget_reports" => !self.store.get().reports.install_id.is_empty(),
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
-            "note.tie" | "note.lyric" | "note.slur" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.line_8va" | "note.line_8vb"
+            | "note.pedal_line" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "measure.insert" | "measure.delete" => note.is_some(),
+            // A rest can be held, but takes no other mark.
+            "note.mark_fermata"
+            | "measure.repeat_start"
+            | "measure.repeat_end"
+            | "measure.ending_1"
+            | "measure.ending_2"
+            | "measure.rehearsal"
+            | "measure.letters_every_8"
+            | "measure.letters_at_double_bars"
+            | "measure.double_bar"
+            | "measure.segno"
+            | "measure.coda" => note.is_some(),
+            // The first measure begins a line and a page as it is.
+            "measure.system_break" | "measure.page_break" => note.is_some_and(|_| self.selected.is_some_and(|n| n.measure > 0)),
+            _ if command.starts_with("note.mark_") => note.is_some_and(|n| !n.rest),
             _ if command.starts_with("note.") => note.is_some(),
             _ => true,
         }
@@ -278,6 +367,7 @@ impl Viewer {
         let general = &self.store.get().general;
         let shown = (id == "view.parts" && general.parts_panel) || (id == "view.properties" && general.properties_panel);
         let chosen = shown
+            || (id == "view.concert" && self.document.as_ref().is_some_and(tintapartitura::Document::is_concert))
             || (id == "app.error_reports" && self.store.get().reports.consent == Some(true))
             || note.is_some_and(|n| match id {
                 "note.dot" => n.length.is_some_and(|l| l.1 > 0),
@@ -377,6 +467,23 @@ impl Viewer {
             }
         } else if !response.should_close() {
             self.search = Some(search);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_sign_the_window_writes_has_a_glyph() {
+        let ctx = egui::Context::default();
+        add_music_font(&ctx);
+        let mut output = ctx.run_ui(Default::default(), |_| {});
+        output.textures_delta.clear();
+        let font = egui::FontId::proportional(14.0);
+        for sign in "♭♯𝄫𝄪×−⚠⏶⏷".chars() {
+            assert!(ctx.fonts_mut(|fonts| fonts.has_glyph(&font, sign)), "no glyph for {sign}");
         }
     }
 }

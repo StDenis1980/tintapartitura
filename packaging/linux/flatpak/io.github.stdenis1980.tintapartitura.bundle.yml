@@ -31,6 +31,7 @@ modules:
     buildsystem: simple
     build-commands:
       - install -Dm755 bin/tintapartitura /app/bin/tintapartitura
+      - install -Dm755 bin/tintapartitura-cli /app/bin/tintapartitura-cli
       - install -Dm644 share/applications/io.github.stdenis1980.tintapartitura.desktop /app/share/applications/io.github.stdenis1980.tintapartitura.desktop
       # Already has the release's version and date substituted by package.sh.
       - install -Dm644 share/metainfo/io.github.stdenis1980.tintapartitura.metainfo.xml /app/share/metainfo/io.github.stdenis1980.tintapartitura.metainfo.xml

@@ -5,7 +5,7 @@
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
     tinta-partitura-<version>-windows-<arch>.msi            per-machine installer (WiX v5)
-    tinta-partitura-<version>-windows-<arch>-portable.zip   tintapartitura.exe + licences
+    tinta-partitura-<version>-windows-<arch>-portable.zip   tintapartitura.exe, tintapartitura-cli.exe + licences
 
   The binary links the C runtime statically (+crt-static), so it needs no Visual C++
   redistributable. Signing goes through sign.ps1, which leaves the files unsigned (with a warning)
@@ -59,20 +59,20 @@ if (-not $SkipBuild) {
   # proc-macros are unaffected.
   $flagVar = 'CARGO_TARGET_' + ($Target.ToUpper() -replace '-', '_') + '_RUSTFLAGS'
   [Environment]::SetEnvironmentVariable($flagVar, '-C target-feature=+crt-static')
-  Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p tintapartitura --target $Target }
+  Invoke-Native "cargo build ($Target)" { cargo build --release --locked -p tintapartitura -p tintapartitura-cli --target $Target }
 }
 
 $Bin = Join-Path $TargetDir "$Target\release"
 
 # Check the binary's PE header before packaging: the machine must match -Arch and the app must be
-# a GUI program (2: no console window opens with it).
+# a GUI program (2: no console window opens with it); the command line is a console one (3).
 function Get-PeHeader([string] $Path) {
   $bytes = [System.IO.File]::ReadAllBytes($Path)
   $pe = [BitConverter]::ToInt32($bytes, 0x3C)
   return @{ Machine = [BitConverter]::ToUInt16($bytes, $pe + 4); Subsystem = [BitConverter]::ToUInt16($bytes, $pe + 0x5C) }
 }
 $Machine = switch ($Arch) { 'x64' { 0x8664 } 'arm64' { 0xAA64 } }
-foreach ($check in @(,@('tintapartitura.exe', 2))) {
+foreach ($check in @(@('tintapartitura.exe', 2), @('tintapartitura-cli.exe', 3))) {
   $h = Get-PeHeader (Join-Path $Bin $check[0])
   if ($h.Machine -ne $Machine) { throw "$($check[0]) is for machine 0x$('{0:X}' -f $h.Machine), expected 0x$('{0:X}' -f $Machine) ($Arch)" }
   if ($h.Subsystem -ne $check[1]) { throw "$($check[0]) has PE subsystem $($h.Subsystem), expected $($check[1])" }
@@ -83,17 +83,22 @@ $Stage = Join-Path $TargetDir "windows-package\$Arch"
 Remove-Item -Recurse -Force $Stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 Copy-Item (Join-Path $Bin 'tintapartitura.exe') $Stage
+Copy-Item (Join-Path $Bin 'tintapartitura-cli.exe') $Stage
 foreach ($f in 'LICENSE-MIT', 'LICENSE-APACHE', 'NOTICE') {
   Copy-Item (Join-Path $Root $f) $Stage
 }
 # The Bravura music font is compiled into the program from a craft-fonts checkout; its licence
 # travels with it.
 Copy-Item (Join-Path $env:CRAFT_FONTS_DIR 'fonts\bravura\OFL.txt') (Join-Path $Stage 'Bravura-OFL.txt')
+# The licences of every library linked into the program.
+$Triple = switch ($Arch) { 'x64' { 'x86_64-pc-windows-msvc' } 'arm64' { 'aarch64-pc-windows-msvc' } }
+Invoke-Native 'third-party licences' { python (Join-Path $Root 'packaging\third-party.py') (Join-Path $Stage 'THIRD-PARTY-LICENSES.txt') $Triple }
 # Document icons (assets/file-icons), installed as icons\*.ico: named by the ProgIDs' DefaultIcon.
 New-Item -ItemType Directory -Force -Path (Join-Path $Stage 'icons') | Out-Null
 Copy-Item (Join-Path $Root 'assets\file-icons\*.ico') (Join-Path $Stage 'icons')
 
 & (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'tintapartitura.exe')
+& (Join-Path $PSScriptRoot 'sign.ps1') (Join-Path $Stage 'tintapartitura-cli.exe')
 
 # ---- MSI ---------------------------------------------------------------------------------------
 $Msi = Join-Path $Dist "$AppSlug-$Version-windows-$Arch.msi"

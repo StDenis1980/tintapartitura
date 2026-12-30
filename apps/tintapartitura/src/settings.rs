@@ -15,7 +15,12 @@ pub struct Prefs {
     pub shortcuts: Overrides,
     /// The choice about automatic error reports.
     pub reports: ReportsPrefs,
+    /// Instrument ranges the user changed for the check before printing: by instrument id, the
+    /// lowest and highest written note ("C4").
+    pub ranges: Ranges,
 }
+
+pub type Ranges = std::collections::BTreeMap<String, [String; 2]>;
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Default, Debug)]
 #[serde(default)]
@@ -64,6 +69,10 @@ pub struct General {
     pub key_strip: bool,
     /// Whether the score is shown on one line instead of pages.
     pub strip: bool,
+    /// The files last opened or saved, the latest first.
+    pub recent: Vec<String>,
+    /// The version whose list of changes was already shown.
+    pub seen_news: String,
 }
 
 impl Default for General {
@@ -77,11 +86,21 @@ impl Default for General {
             properties_panel: true,
             key_strip: true,
             strip: false,
+            recent: Vec::new(),
+            seen_news: String::new(),
         }
     }
 }
 
 impl General {
+    /// Puts `path` at the head of the recent files.
+    pub fn remember(&mut self, path: &std::path::Path) {
+        let Some(path) = path.to_str() else { return };
+        self.recent.retain(|other| other != path);
+        self.recent.insert(0, path.to_owned());
+        self.recent.truncate(10);
+    }
+
     pub fn lang(&self) -> Lang {
         I18N.from_code(&self.language).unwrap_or_else(|| I18N.system_lang())
     }
@@ -124,18 +143,29 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 81] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 134] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
     ("file.save_as", "Save As…", Some("Cmd+Shift+S")),
+    ("score.transpose", "Transpose…", None),
+    ("score.info", "Title and composer…", None),
+    ("score.page", "Page setup…", None),
     ("file.save_pdf", "Save as PDF…", Some("Cmd+E")),
+    ("file.save_part_pdf", "Save a part as PDF…", None),
+    ("file.save_all_parts", "Save all parts as PDF…", None),
+    ("score.check", "Check before printing…", None),
+    ("file.save_template", "Save as template…", None),
     ("file.print", "Print…", Some("Cmd+P")),
     ("edit.undo", "Undo", Some("Cmd+Z")),
     ("edit.redo", "Redo", Some("Cmd+Shift+Z")),
+    ("edit.copy", "Copy", Some("Cmd+C")),
+    ("edit.paste", "Paste", Some("Cmd+V")),
     ("note.first", "First note", Some("Home")),
     ("note.previous", "Previous note", Some("Left")),
     ("note.next", "Next note", Some("Right")),
+    ("note.extend_previous", "Select back to the previous note", Some("Shift+Left")),
+    ("note.extend_next", "Select on to the next note", Some("Shift+Right")),
     ("note.line_above", "Staff above", Some("PageUp")),
     ("note.line_below", "Staff below", Some("PageDown")),
     ("note.step_up", "Note up", Some("Up")),
@@ -159,10 +189,42 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 81] = [
     ("note.chord_a", "Add A to chord", Some("Shift+A")),
     ("note.chord_b", "Add B to chord", Some("Shift+B")),
     ("note.tie", "Tie", Some("T")),
+    ("note.text", "Text over the note", Some("X")),
+    ("note.tempo", "Tempo mark", Some("M")),
     ("note.lyric", "Lyrics", Some("L")),
     ("note.chord_symbol", "Chord symbol", Some("H")),
     ("note.slur", "Slur", Some("S")),
     ("note.unslur", "Remove slur", Some("Shift+S")),
+    ("note.mark_staccato", "Staccato", Some("Alt+S")),
+    ("note.mark_accent", "Accent", Some("Alt+A")),
+    ("note.mark_tenuto", "Tenuto", Some("Alt+T")),
+    ("note.mark_strong-accent", "Marcato", Some("Alt+M")),
+    ("note.mark_fermata", "Fermata", Some("Alt+F")),
+    ("note.mark_breath-mark", "Breath mark", None),
+    ("note.mark_trill-mark", "Trill", None),
+    ("note.mark_turn", "Turn", None),
+    ("note.mark_inverted-turn", "Inverted turn", None),
+    ("note.mark_mordent", "Mordent", None),
+    ("note.mark_inverted-mordent", "Inverted mordent", None),
+    ("note.mark_up-bow", "Up bow", None),
+    ("note.mark_down-bow", "Down bow", None),
+    ("measure.ending_1", "First ending", None),
+    ("measure.ending_2", "Second ending", None),
+    ("measure.rehearsal", "Rehearsal mark", None),
+    ("measure.letters_every_8", "Rehearsal letters every 8 measures", None),
+    ("measure.letters_at_double_bars", "Rehearsal letters after double bars", None),
+    ("note.crescendo", "Crescendo", Some("Alt+Period")),
+    ("note.diminuendo", "Diminuendo", Some("Alt+Comma")),
+    ("note.line_8va", "8va line", None),
+    ("note.line_8vb", "8vb line", None),
+    ("note.pedal_line", "Pedal line", None),
+    ("measure.double_bar", "Double bar line", None),
+    ("measure.segno", "Segno", None),
+    ("measure.coda", "Coda", None),
+    ("measure.system_break", "Start a new line here", Some("Cmd+Enter")),
+    ("measure.page_break", "Start a new page here", Some("Cmd+Shift+Enter")),
+    ("measure.repeat_start", "Start repeat", None),
+    ("measure.repeat_end", "End repeat", None),
     ("note.dynamic_pp", "Dynamic pp", None),
     ("note.dynamic_p", "Dynamic p", None),
     ("note.dynamic_mp", "Dynamic mp", None),
@@ -171,6 +233,12 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 81] = [
     ("note.dynamic_ff", "Dynamic ff", None),
     ("note.rest", "Write a rest", Some("0")),
     ("note.triplet", "Triplet", Some("Cmd+3")),
+    ("note.quintuplet", "Quintuplet", Some("Cmd+5")),
+    ("note.sextuplet", "Sextuplet", Some("Cmd+6")),
+    ("note.grace", "Grace note", Some("Cmd+G")),
+    ("note.second_voice", "Second voice", Some("Cmd+2")),
+    ("note.spread_chords", "Spread chords over instruments…", None),
+    ("note.combine_parts", "Combine instruments into chords…", None),
     ("note.length_1", "Whole note", Some("1")),
     ("note.length_2", "Half note", Some("2")),
     ("note.length_4", "Quarter note", Some("4")),
@@ -180,12 +248,15 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 81] = [
     ("note.dot", "Dot", Some(".")),
     ("note.delete", "Delete note", Some("Delete")),
     ("measure.add", "Add measure", Some("Cmd+B")),
+    ("measure.insert", "Insert measure before", Some("Cmd+Alt+B")),
+    ("measure.delete", "Delete measure", None),
     ("measure.remove", "Remove last measure", Some("Cmd+Shift+B")),
     ("view.zoom_in", "Zoom in", Some("Cmd+=")),
     ("view.zoom_out", "Zoom out", Some("Cmd+-")),
     ("view.actual_size", "Actual Size", Some("Cmd+0")),
     ("view.page", "Show pages", None),
     ("view.strip", "Show as one line", None),
+    ("view.concert", "Concert pitch", None),
     ("view.keys", "Note keys", None),
     ("view.parts", "Parts panel", None),
     ("view.properties", "Properties panel", None),
@@ -202,6 +273,7 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 81] = [
     ("app.shortcuts", "Keyboard Shortcuts…", Some("Cmd+Alt+K")),
     ("app.export_settings", "Export Settings…", None),
     ("app.import_settings", "Import Settings…", None),
+    ("app.whats_new", "What’s new", None),
     ("app.share", "Share Tinta Office", None),
     ("app.feedback", "Send feedback…", None),
     ("app.error_reports", "Send error reports automatically", None),
@@ -244,5 +316,28 @@ mod reports_tests {
         assert!(reports.install_id.is_empty());
         reports.forget();
         assert_eq!(reports.forget_pending.as_deref(), Some(id), "nothing to forget keeps the request");
+    }
+}
+
+#[cfg(test)]
+mod shortcut_tests {
+    use super::*;
+    use craft_keymap::CommandRef;
+
+    /// Two commands on one key: one of them could never be reached from the keyboard.
+    #[test]
+    fn no_two_commands_start_with_the_same_key() {
+        let keymap = keymap(Lang::EN, Platform::Windows, Default::default());
+        for (i, (id, _, key)) in COMMANDS.iter().enumerate() {
+            let Some(chord) = keymap.bindings(&CommandRef::new(*id)).first().map(|b| b.trigger.chord) else {
+                assert!(key.is_none(), "{id}: its key is not read");
+                continue;
+            };
+            let other = COMMANDS
+                .iter()
+                .skip(i + 1)
+                .find(|c| keymap.bindings(&CommandRef::new(c.0)).iter().any(|b| b.trigger.chord == chord));
+            assert!(other.is_none(), "{id} and {} share a key", other.map_or("", |c| c.0));
+        }
     }
 }

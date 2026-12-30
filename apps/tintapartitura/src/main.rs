@@ -3,7 +3,7 @@
 //! `tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT … --save OUT` changes notes. The three
 //! places count from 1, a rest counted as a note. `WHAT` is `step:N`, `half:N` or `octave:N` (how
 //! far up, negative down), `write:A`…`write:G`, `length:1|2|4|8|16|32` with `.` for a dot, or
-//! `chord:A`…`chord:G`, `tie`, `slur`, `unslur`, `rest`, `triplet`, `delete`,
+//! `chord:A`…`chord:G`, `tie`, `slur`, `unslur`, `mark:…`, `rest`, `triplet`, `delete`,
 //! `lyric:SYLLABLE`, `chordsym:NAME`, `dynamic:pp`…`dynamic:ff` or `dynamic:none`, `key:SHARPS` or `meter:3/4` from that measure on. `--add-measures N` and `--remove-measures N` change the length at the end.
 //! `tintapartitura --new OUT [--instrument ID]… [--title T] [--composer C] [--key SHARPS]
 //! [--time 3/4] [--measures N]` writes an empty score; flats are a negative key.
@@ -12,7 +12,9 @@
 
 #[cfg(target_os = "macos")]
 mod apple_events;
+mod arrange_window;
 mod bar;
+mod check_window;
 mod new_score;
 mod panels;
 mod shortcuts;
@@ -21,6 +23,7 @@ mod tinta_consent_card;
 mod tinta_feedback;
 mod tinta_feedback_send;
 mod tinta_report;
+mod whats_new;
 mod window;
 mod words;
 
@@ -28,12 +31,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use craft_i18n::Lang;
-use craft_notation::{INSTRUMENTS, NewScore, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
 use tintapartitura::{Document, Error, Fonts, settings, staff_names};
 
-fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
+fn export(score: &std::path::Path, out: &std::path::Path, part: Option<usize>) -> Result<(), Error> {
     let document = Document::open(score)?;
-    std::fs::write(out, document.pdf(&Fonts::load()?)?)?;
+    std::fs::write(out, document.pdf(&Fonts::load()?, part)?)?;
     for skipped in &document.skipped {
         eprintln!("not shown: {skipped}");
     }
@@ -41,12 +44,40 @@ fn export(score: &std::path::Path, out: &std::path::Path) -> Result<(), Error> {
 }
 
 fn print(score: &std::path::Path, printer: Option<String>) -> Result<(), Error> {
-    Document::open(score)?.print(&Fonts::load()?, printer, 1)
+    Document::open(score)?.print(&Fonts::load()?, printer, 1, None)
 }
 
 enum Change {
     Slur,
     Unslur,
+    Text(String),
+    Tempo(String),
+    Transpose(i8),
+    TransposePart(i8),
+    Title(String),
+    /// A place in `PAPERS`.
+    Paper(usize),
+    /// The staff height in millimetres.
+    Staff(f32),
+    Composer(String),
+    Pickup(u8),
+    Clef(usize),
+    InsertMeasure,
+    DeleteMeasure,
+    Paste(usize, usize),
+    Hairpin(bool),
+    /// The line and, if it goes further than its measure, the last one, counted from 0.
+    Line(LineKind, Option<usize>),
+    Repeat(bool),
+    /// Whether it is a page break.
+    Break(bool),
+    DoubleBar,
+    /// Whether it is a coda.
+    Sign(bool),
+    /// Which ending, and the last measure it covers, counted from 0.
+    Ending(u8, Option<usize>),
+    Rehearsal(String),
+    Mark(String),
     Key(i8),
     Meter(u8, u8),
     Dynamic(Option<String>),
@@ -59,7 +90,18 @@ enum Change {
     ChordSymbol(String),
     Tie,
     Rest,
-    Triplet,
+    Tuplet(u32),
+    Grace,
+    SecondVoice,
+}
+
+fn line_kind(name: &str) -> Option<LineKind> {
+    match name {
+        "8va" => Some(LineKind::OctaveUp),
+        "8vb" => Some(LineKind::OctaveDown),
+        "pedal" => Some(LineKind::Pedal),
+        _ => None,
+    }
 }
 
 fn letter(text: &str) -> Option<Step> {
@@ -91,11 +133,49 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
     } else if kind == "rest" {
         Change::Rest
     } else if kind == "triplet" {
-        Change::Triplet
+        Change::Tuplet(3)
+    } else if kind == "tuplet" {
+        Change::Tuplet(fields.next()?.parse().ok()?)
+    } else if kind == "grace" {
+        Change::Grace
+    } else if kind == "second-voice" {
+        Change::SecondVoice
     } else if kind == "slur" {
         Change::Slur
+    } else if kind == "crescendo" || kind == "diminuendo" {
+        Change::Hairpin(kind == "crescendo")
+    } else if let Some(line) = line_kind(kind) {
+        let last = match fields.next() {
+            Some(last) => Some(last.parse::<usize>().ok()?.checked_sub(1)?),
+            None => None,
+        };
+        Change::Line(line, last)
+    } else if kind == "repeat" {
+        Change::Repeat(fields.next()? == "start")
+    } else if kind == "break" {
+        Change::Break(match fields.next()? {
+            "line" => false,
+            "page" => true,
+            _ => return None,
+        })
+    } else if kind == "double-bar" {
+        Change::DoubleBar
+    } else if kind == "segno" || kind == "coda" {
+        Change::Sign(kind == "coda")
+    } else if kind == "paste" {
+        // The measures to copy here, in the same part, counted from 1: one, or first-last.
+        let text = fields.next()?;
+        let (first, last) = text.split_once('-').unwrap_or((text, text));
+        let number = |n: &str| n.parse::<usize>().ok()?.checked_sub(1);
+        Change::Paste(number(first)?, number(last)?)
+    } else if kind == "insert-measure" {
+        Change::InsertMeasure
+    } else if kind == "delete-measure" {
+        Change::DeleteMeasure
     } else if kind == "unslur" {
         Change::Unslur
+    } else if kind == "mark" {
+        Change::Mark(fields.next()?.to_string())
     } else {
         let value = fields.next()?;
         let by = || value.parse::<i8>().ok();
@@ -114,6 +194,21 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             // An empty value takes the words away.
             "lyric" => Change::Lyric(value.to_owned()),
             "chordsym" => Change::ChordSymbol(value.to_owned()),
+            "text" => Change::Text(value.to_owned()),
+            "rehearsal" => Change::Rehearsal(value.to_owned()),
+            "ending" => match value.split_once('-') {
+                Some((number, last)) => Change::Ending(number.parse().ok()?, Some(last.parse::<usize>().ok()?.checked_sub(1)?)),
+                None => Change::Ending(value.parse().ok()?, None),
+            },
+            "tempo" => Change::Tempo(value.to_owned()),
+            "transpose" => Change::Transpose(value.parse().ok()?),
+            "transpose-part" => Change::TransposePart(value.parse().ok()?),
+            "title" => Change::Title(value.to_owned()),
+            "paper" => Change::Paper(tintapartitura::PAPERS.iter().position(|p| p.0 == value)?),
+            "staff-size" => Change::Staff(value.parse().ok()?),
+            "composer" => Change::Composer(value.to_owned()),
+            "pickup" => Change::Pickup(value.parse().ok()?),
+            "clef" => Change::Clef(["treble", "bass", "alto", "tenor"].iter().position(|c| *c == value)?),
             "length" => {
                 let plain = value.trim_end_matches('.');
                 let length = match plain {
@@ -199,10 +294,36 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Tie => document.tie(note).map(|_| ()),
                     Change::Lyric(text) => document.set_lyric(note, &text),
                     Change::ChordSymbol(text) => document.set_chord_symbol(note, &text),
+                    Change::Text(text) => document.set_text_above(note, &text),
+                    Change::Tempo(text) => document.set_tempo(note, &text),
+                    Change::Transpose(semitones) => document.transpose(semitones, None),
+                    Change::TransposePart(semitones) => document.transpose(semitones, Some(note.part)),
+                    Change::Title(text) => document.set_title(&text),
+                    Change::Paper(paper) => document.set_page(Some(paper), None),
+                    Change::Staff(mm) => document.set_page(None, Some(mm)),
+                    Change::Composer(text) => document.set_composer(&text),
+                    Change::Pickup(beats) => document.set_pickup(beats),
+                    Change::Clef(clef) => document.set_clef(note, clef),
+                    Change::InsertMeasure => document.insert_measure(note.measure),
+                    Change::DeleteMeasure => document.delete_measure(note.measure),
                     Change::Rest => document.write_rest(note, None),
-                    Change::Triplet => document.triplet(note),
+                    Change::Tuplet(actual) => document.tuplet(note, actual),
+                    Change::Grace => document.toggle_grace(note).map(|_| ()),
+                    Change::SecondVoice => document.toggle_voice(note).map(|_| ()),
                     Change::Slur => document.slur(note),
                     Change::Unslur => document.unslur(note),
+                    Change::Paste(first, last) => document
+                        .copy_measures(note.part, first, last)
+                        .and_then(|clip| document.paste_measures(note.part, note.measure, &clip)),
+                    Change::Hairpin(crescendo) => document.toggle_hairpin(note, crescendo),
+                    Change::Line(line, last) => document.toggle_line(note, last.unwrap_or(note.measure), line),
+                    Change::Repeat(forward) => document.toggle_repeat(note.measure, forward),
+                    Change::Break(page) => document.toggle_break(note.measure, page),
+                    Change::DoubleBar => document.toggle_double_bar(note.measure),
+                    Change::Sign(coda) => document.toggle_sign(note.measure, coda),
+                    Change::Mark(mark) => document.toggle_mark(note, &mark),
+                    Change::Ending(number, last) => document.toggle_ending(note.measure, last.unwrap_or(note.measure), number),
+                    Change::Rehearsal(text) => document.set_rehearsal(note.measure, &text),
                     Change::Key(fifths) => document.set_key(note, fifths),
                     Change::Meter(beats, unit) => document.set_meter(note.measure, beats, unit),
                     Change::Dynamic(mark) => document.set_dynamic(note, mark.as_deref()),
@@ -235,7 +356,7 @@ fn export_settings(out: &std::path::Path) -> Result<(), String> {
 
 const USAGE: &str = "usage:
   tintapartitura [SCORE]
-  tintapartitura SCORE --pdf OUT.pdf
+  tintapartitura SCORE --pdf OUT.pdf [--part N | --concert]
   tintapartitura SCORE --print [PRINTER]
   tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT ... --save OUT
   tintapartitura SCORE --add-measures N | --remove-measures N ... --save OUT
@@ -244,7 +365,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, rest, triplet, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, 8va[:LASTMEASURE], 8vb[:LASTMEASURE], pedal[:LASTMEASURE], repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|turn|inverted-turn|mordent|inverted-mordent|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";
@@ -256,10 +377,30 @@ fn say(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The whole score as PDF with the transposing instruments at concert pitch.
+fn export_concert(score: &std::path::Path, out: &std::path::Path) -> Result<(), tintapartitura::Error> {
+    let mut document = Document::open(score)?;
+    if !document.set_concert(true)? {
+        eprintln!("no instrument of this score transposes: written as it is");
+    }
+    let fonts = Fonts::load()?;
+    std::fs::write(out, document.pdf(&fonts, None)?)?;
+    Ok(())
+}
+
 fn main() -> ExitCode {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     let result = match args.as_slice() {
-        [score, flag, out] if flag.as_os_str() == "--pdf" => export(score, out).map_err(|e| e.to_string()),
+        [score, flag, out] if flag.as_os_str() == "--pdf" => export(score, out, None).map_err(|e| e.to_string()),
+        [score, flag, out, only, part] if flag.as_os_str() == "--pdf" && only.as_os_str() == "--part" => {
+            match part.to_str().and_then(|p| p.parse::<usize>().ok()).and_then(|p| p.checked_sub(1)) {
+                Some(part) => export(score, out, Some(part)).map_err(|e| e.to_string()),
+                None => Err("--part counts from 1".to_owned()),
+            }
+        }
+        [score, flag, out, concert] if flag.as_os_str() == "--pdf" && concert.as_os_str() == "--concert" => {
+            export_concert(score, out).map_err(|e| e.to_string())
+        }
         [score, flag] if flag.as_os_str() == "--print" => print(score, None).map_err(|e| e.to_string()),
         [score, flag, printer] if flag.as_os_str() == "--print" => {
             print(score, Some(printer.to_string_lossy().into_owned())).map_err(|e| e.to_string())

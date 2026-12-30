@@ -6,6 +6,7 @@ use eframe::egui;
 
 use crate::new_score::key_label;
 use crate::window::{LENGTHS, Viewer};
+use tintapartitura::CLEF_NAMES;
 use tintapartitura::text::{fill, tr};
 
 /// The measures on one line of the map.
@@ -19,6 +20,22 @@ const DYNAMICS: [(&str, &str); 6] = [
     ("note.dynamic_mf", "mf"),
     ("note.dynamic_f", "f"),
     ("note.dynamic_ff", "ff"),
+];
+
+const MARKS: [(&str, &str); 13] = [
+    ("note.mark_staccato", "Staccato"),
+    ("note.mark_accent", "Accent"),
+    ("note.mark_tenuto", "Tenuto"),
+    ("note.mark_strong-accent", "Marcato"),
+    ("note.mark_fermata", "Fermata"),
+    ("note.mark_breath-mark", "Breath mark"),
+    ("note.mark_trill-mark", "Trill"),
+    ("note.mark_turn", "Turn"),
+    ("note.mark_inverted-turn", "Inverted turn"),
+    ("note.mark_mordent", "Mordent"),
+    ("note.mark_inverted-mordent", "Inverted mordent"),
+    ("note.mark_up-bow", "Up bow"),
+    ("note.mark_down-bow", "Down bow"),
 ];
 
 /// The meters the panel offers.
@@ -63,23 +80,25 @@ impl Viewer {
                 }
             }
             heading(ui, tr(lang, "Measure map"));
+            let passage = self.passage().filter(|_| self.selected.is_some_and(|s| s.part == part));
             egui::Grid::new("measure map").spacing([4.0, 4.0]).show(ui, |ui| {
                 for (i, (number, filled)) in map.iter().enumerate() {
                     let mut text = egui::RichText::new(number);
                     // Measures that have notes stand out, in weight as well as in colour.
                     // The chosen one keeps the colour written on the accent.
-                    if here != Some(i) {
+                    let picked = here == Some(i) || passage.is_some_and(|(a, b)| (a..=b).contains(&i));
+                    if !picked {
                         text = if *filled { text.strong() } else { text.weak() };
                     }
-                    let button = egui::Button::selectable(here == Some(i), text).min_size(egui::vec2(34.0, 28.0));
-                    let button = if *filled && here != Some(i) {
+                    let button = egui::Button::selectable(picked, text).min_size(egui::vec2(34.0, 28.0));
+                    let button = if *filled && !picked {
                         button.fill(ui.visuals().widgets.inactive.weak_bg_fill)
                     } else {
                         button
                     };
                     let response = ui.add(button);
                     let name = fill(lang, "measure {n}", "n", number);
-                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, here == Some(i), &name));
+                    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, picked, &name));
                     if response.clicked() {
                         go = Some((part, i));
                     }
@@ -96,7 +115,7 @@ impl Viewer {
             self.remove_instrument(part);
         }
         if let Some((part, measure)) = go {
-            self.go_to(part, measure);
+            self.go_to(part, measure, ui.input(|input| input.modifiers.shift));
         }
     }
 
@@ -111,6 +130,9 @@ impl Viewer {
         let (meter, fifths) = document.signature_at(note.part, note.measure);
         let mut command = None;
         let (mut key, mut new_meter) = (None, None);
+        let (mut clef, mut pickup) = (None, None);
+        let now_clef = document.clef_of(note);
+        let meter_now = meter.clone();
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             heading(ui, if name.rest { tr(lang, "Rest") } else { tr(lang, "Note") });
             if !name.rest {
@@ -150,6 +172,13 @@ impl Viewer {
             {
                 command = Some("note.dot");
             }
+            ui.horizontal_wrapped(|ui| {
+                for (id, label) in MARKS {
+                    if (!name.rest || id == "note.mark_fermata") && ui.button(tr(lang, label)).clicked() {
+                        command = Some(id);
+                    }
+                }
+            });
             if !name.rest {
                 heading(ui, tr(lang, "Dynamics"));
                 ui.horizontal_wrapped(|ui| {
@@ -197,9 +226,52 @@ impl Viewer {
                     }
                 }
             });
+            if let Some(now) = now_clef {
+                heading(ui, tr(lang, "Clef"));
+                let name = |i: usize| tr(lang, CLEF_NAMES.get(i).copied().unwrap_or_default());
+                egui::ComboBox::from_id_salt("clef").selected_text(name(now)).show_ui(ui, |ui| {
+                    for choice in 0..CLEF_NAMES.len() {
+                        if ui.selectable_label(choice == now, name(choice)).clicked() && choice != now {
+                            clef = Some(choice);
+                        }
+                    }
+                });
+            }
+            // Only the first measure can be a pickup.
+            if note.measure == 0
+                && let Some((beats, _)) = &meter_now
+            {
+                heading(ui, tr(lang, "Pickup measure"));
+                let count: u32 = beats.iter().sum();
+                egui::ComboBox::from_id_salt("pickup")
+                    .selected_text(tr(lang, "Beats…"))
+                    .show_ui(ui, |ui| {
+                        for choice in 0..count.min(32) {
+                            let text = if choice == 0 {
+                                tr(lang, "No pickup").to_owned()
+                            } else {
+                                choice.to_string()
+                            };
+                            if ui.selectable_label(false, text).clicked() {
+                                pickup = u8::try_from(choice).ok();
+                            }
+                        }
+                    });
+            }
         });
         if let Some(command) = command {
             self.run(ui.ctx(), command);
+        }
+        if let Some(clef) = clef {
+            let result = self.document.as_mut().map(|d| d.set_clef(note, clef));
+            self.edited(result);
+        }
+        if let Some(beats) = pickup {
+            let result = self.document.as_mut().map(|d| d.set_pickup(beats));
+            if self.edited(result) {
+                let here = self.document.as_ref().and_then(|d| d.first_in(note.part, 0));
+                self.select(here);
+            }
         }
         if let Some(fifths) = key {
             let result = self.document.as_mut().map(|d| d.set_key(note, fifths));
@@ -233,12 +305,12 @@ impl Viewer {
     }
 
     /// Selects the start of a measure of a part.
-    fn go_to(&mut self, part: usize, measure: usize) {
+    fn go_to(&mut self, part: usize, measure: usize, shift: bool) {
         let Some(note) = self.document.as_ref().and_then(|d| d.first_in(part, measure)) else {
             return;
         };
         self.reveal = true;
-        self.select(Some(note));
+        self.clicked(note, shift);
     }
 
     /// A button that shows or hides one of the panels, drawn as the window with that side marked.

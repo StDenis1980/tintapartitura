@@ -1,14 +1,21 @@
 //! What the program does without a window: open a score, draw a page, write a PDF.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
 use craft_i18n::Lang;
-use craft_notation::{ChangeKind, EditError, Editor, Instrument, NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::CLEFS;
+use craft_notation::{
+    ChangeKind, Clip, DirectionKind, EditError, Editor, Finding, Instrument, LineKind, NoteRef, NoteValue, Phrase, Pitch, PitchChange,
+    Step, usual_range,
+};
 use resvg::{tiny_skia, usvg};
 
+pub mod recovery;
 pub mod settings;
+pub mod templates;
 pub mod text;
 
 pub const MUSIC_FONT: &[u8] = include_bytes!(env!("TINTAPARTITURA_MUSIC_FONT"));
@@ -115,12 +122,37 @@ fn text_faces(database: &usvg::fontdb::Database) -> Option<(String, Vec<Vec<u8>>
     })
 }
 
-fn lay_out(editor: &Editor) -> Result<(Options, Vec<Page>), Error> {
-    let score = &editor.import().score;
+/// The score as it is to be shown: as written, or at concert pitch.
+fn shown(editor: &Editor, concert: bool) -> Cow<'_, craft_notation::Score> {
+    match concert.then(|| editor.concert()).flatten() {
+        Some(sounding) => Cow::Owned(sounding),
+        None => Cow::Borrowed(&editor.import().score),
+    }
+}
+
+fn lay_out(editor: &Editor, concert: bool) -> Result<(Options, Vec<Page>), Error> {
+    let score = &*shown(editor, concert);
     let options = Options::for_score(score);
     let pages = craft_engrave::engrave(score, &options)?;
     Ok((options, pages))
 }
+
+/// The papers a score can be laid out for: a name for the command line, the English name, and
+/// width and height in millimetres.
+pub const PAPERS: [(&str, &str, f32, f32); 6] = [
+    ("a4", "A4", 210.0, 297.0),
+    ("a4-landscape", "A4 landscape", 297.0, 210.0),
+    ("letter", "Letter", 215.9, 279.4),
+    ("letter-landscape", "Letter landscape", 279.4, 215.9),
+    ("a3", "A3", 297.0, 420.0),
+    ("b4", "B4", 250.0, 353.0),
+];
+
+/// The staff heights offered, in millimetres.
+pub const STAFF_MM: std::ops::RangeInclusive<f32> = 4.0..=10.0;
+
+/// The names of [`craft_notation::CLEFS`], in English.
+pub const CLEF_NAMES: [&str; 4] = ["Treble clef", "Bass clef", "Alto clef", "Tenor clef"];
 
 /// An error as the person reads it: why an edit was refused is said in `lang`.
 pub fn describe(lang: Lang, error: &Error) -> String {
@@ -128,7 +160,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
     let text = match edit {
         EditError::Encoding => "only UTF-8 files can be edited",
         EditError::NoNote => "there is no such note",
-        EditError::MeterNotes => "the meter of a measure with notes cannot be changed",
+        EditError::MeterNotes => "a tuplet, repeat or double bar stands where the new bar lines would go",
         EditError::NothingToSlur => "there is no note to slur to",
         EditError::CannotAddPart => "an instrument cannot be added to this score",
         EditError::OnlyPart => "a score keeps at least one instrument",
@@ -145,6 +177,29 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::NoTriplet => "a triplet cannot be made of this note",
         EditError::TripletInUse => "a triplet with notes after its first one stays",
         EditError::UnknownChord => "that is not a chord symbol this program knows",
+        EditError::ClipMeter => "what was copied has another time signature",
+        EditError::ClipStaves => "what was copied has another number of staves",
+        EditError::Transpose => "the score cannot be moved by that much",
+        EditError::Pickup => "a pickup is made of an empty first measure, shorter than the meter",
+        EditError::OnlyMeasure => "a score keeps at least one measure",
+        EditError::RepeatMeasure => "a measure with a repeat or an ending cannot be removed",
+        EditError::LineThere => "a line already runs here",
+        EditError::RepeatBar => "a repeat already ends this measure",
+        EditError::ClipTooLong => "there are not enough measures left for what was copied",
+        EditError::ArrangeParts => "choose instruments with one staff each",
+        EditError::PhraseSigns => "grace notes and tuplets are copied only with whole measures",
+        EditError::ArrangeVoices(measure) => {
+            let text = "measure {measure} has a second voice or staff: the parts cannot be rearranged there";
+            return text::fill(lang, text, "measure", &measure.to_string());
+        }
+        EditError::ArrangeRhythm(measure) => {
+            return text::fill(
+                lang,
+                "the parts have different rhythms in measure {measure}",
+                "measure",
+                &measure.to_string(),
+            );
+        }
         _ => return error.to_string(),
     };
     text::tr(lang, text).to_owned()
@@ -190,6 +245,10 @@ pub struct Document {
     unbacked: Option<PathBuf>,
     /// A new score that no file holds yet.
     unsaved: bool,
+    /// Goes up with every change, so a copy of unsaved work knows when to be redone.
+    revision: u64,
+    /// Whether the pages show the transposing instruments at concert pitch.
+    concert: bool,
 }
 
 /// What a note is, for telling the user which one is selected.
@@ -222,7 +281,7 @@ impl Document {
             return Err(Error::TooLarge);
         }
         let editor = Editor::open(bytes)?;
-        let (options, pages) = lay_out(&editor)?;
+        let (options, pages) = lay_out(&editor, false)?;
         let skipped = editor
             .import()
             .skipped
@@ -239,7 +298,20 @@ impl Document {
             editor,
             unbacked: None,
             unsaved: false,
+            revision: 0,
+            concert: false,
         })
+    }
+
+    /// This score as a template: its players and page without the music or the names.
+    pub fn template(&self) -> Result<Vec<u8>, Error> {
+        Ok(self.editor.emptied(1, "", "")?)
+    }
+
+    /// A new score for the players of `template`, `measures` long.
+    pub fn from_template(template: Vec<u8>, measures: u32, title: &str, composer: &str) -> Result<Self, Error> {
+        let score = Editor::open(template)?.emptied(measures, title, composer)?;
+        Self::new_score(String::from_utf8_lossy(&score).into_owned())
     }
 
     /// A score that was just set up, as written by [`craft_notation::new_score`].
@@ -282,7 +354,7 @@ impl Document {
     }
 
     fn laid_in_a_line(&self) -> Result<(Options, Page), Error> {
-        let (page, options) = craft_engrave::engrave_strip(&self.editor.import().score, &self.options)?;
+        let (page, options) = craft_engrave::engrave_strip(&shown(&self.editor, self.concert), &self.options)?;
         Ok((options, page))
     }
 
@@ -372,6 +444,141 @@ impl Document {
         self.laid_out_again()
     }
 
+    /// See [`Editor::transpose`].
+    pub fn transpose(&mut self, semitones: i8, part: Option<usize>) -> Result<(), Error> {
+        self.editor.transpose(semitones, part)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_pickup`].
+    pub fn set_pickup(&mut self, beats: u8) -> Result<(), Error> {
+        self.editor.set_pickup(beats)?;
+        self.laid_out_again()
+    }
+
+    /// The clef of the note's staff at its measure, as an index into [`CLEF_NAMES`].
+    pub fn clef_of(&self, note: NoteRef) -> Option<usize> {
+        let (_, event) = self.event_of(note)?;
+        let (sign, line) = self.editor.clef(note.part, note.measure, event.staff)?;
+        CLEFS.iter().position(|c| *c == (sign.as_str(), line))
+    }
+
+    /// Puts the clef `CLEFS[clef]` on the note's staff from its measure on.
+    pub fn set_clef(&mut self, note: NoteRef, clef: usize) -> Result<(), Error> {
+        let staff = self.event_of(note).map_or(1, |(_, event)| event.staff);
+        let (sign, line) = *CLEFS.get(clef).ok_or(Error::Edit(EditError::Unwritable))?;
+        self.editor.set_clef(note.part, note.measure, staff, sign, line)?;
+        self.laid_out_again()
+    }
+
+    /// The paper, as its place in [`PAPERS`] if it is one of them, and the staff height in
+    /// millimetres.
+    pub fn page_setup(&self) -> (Option<usize>, f32) {
+        let space = self.options.space_mm;
+        let (width, height) = (self.options.width * space, self.options.height * space);
+        let paper = PAPERS.iter().position(|p| (p.2 - width).abs() < 2.0 && (p.3 - height).abs() < 2.0);
+        (paper, space * 4.0)
+    }
+
+    /// Lays the score out for another paper (a place in [`PAPERS`]) and staff height; what is
+    /// not given stays. The margins keep their width.
+    pub fn set_page(&mut self, paper: Option<usize>, staff: Option<f32>) -> Result<(), Error> {
+        let space = self.options.space_mm;
+        let (width, height) = paper
+            .and_then(|i| PAPERS.get(i))
+            .map_or((self.options.width * space, self.options.height * space), |p| (p.2, p.3));
+        let margin = self.options.margin * space;
+        self.editor.set_page(width, height, margin, staff.unwrap_or(space * 4.0))?;
+        self.laid_out_again()
+    }
+
+    pub fn set_title(&mut self, title: &str) -> Result<(), Error> {
+        self.editor.set_title(title)?;
+        self.laid_out_again()
+    }
+
+    pub fn set_composer(&mut self, composer: &str) -> Result<(), Error> {
+        self.editor.set_composer(composer)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_ending`].
+    pub fn toggle_ending(&mut self, first: usize, last: usize, number: u8) -> Result<(), Error> {
+        self.editor.toggle_ending(first, last, number)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_rehearsal`].
+    pub fn set_rehearsal(&mut self, measure: usize, text: &str) -> Result<(), Error> {
+        self.editor.set_rehearsal(measure, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::rehearsal`].
+    pub fn rehearsal(&self, measure: usize) -> String {
+        self.editor.rehearsal(measure)
+    }
+
+    /// See [`Editor::letter_rehearsals`].
+    pub fn letter_rehearsals(&mut self, every: Option<u32>) -> Result<usize, Error> {
+        let placed = self.editor.letter_rehearsals(every)?;
+        self.laid_out_again()?;
+        Ok(placed)
+    }
+
+    /// The letter a new rehearsal mark at the measure would have: the one after those before it.
+    pub fn next_rehearsal(&self, measure: usize) -> String {
+        let marked = |m: &&craft_notation::Measure| {
+            m.directions
+                .iter()
+                .any(|d| matches!(d.kind, DirectionKind::Text { boxed: true, .. }))
+        };
+        let before = self
+            .score()
+            .parts
+            .first()
+            .map_or(0, |p| p.measures.iter().take(measure).filter(marked).count());
+        u8::try_from(before)
+            .ok()
+            .filter(|n| *n < 26)
+            .map(|n| char::from(b'A' + n).to_string())
+            .unwrap_or_default()
+    }
+
+    /// See [`Editor::set_text_above`].
+    pub fn set_text_above(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
+        self.editor.set_text_above(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::set_tempo`].
+    pub fn set_tempo(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
+        self.editor.set_tempo(note, text)?;
+        self.laid_out_again()
+    }
+
+    /// The words over the note, or nothing.
+    pub fn text_above(&self, note: NoteRef) -> String {
+        self.editor.text_above(note)
+    }
+
+    /// The tempo mark at the note as it would be typed, or nothing.
+    pub fn tempo(&self, note: NoteRef) -> String {
+        self.editor.tempo(note)
+    }
+
+    /// See [`Editor::insert_measure`].
+    pub fn insert_measure(&mut self, measure: usize) -> Result<(), Error> {
+        self.editor.insert_measure(measure)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::delete_measure`].
+    pub fn delete_measure(&mut self, measure: usize) -> Result<(), Error> {
+        self.editor.delete_measure(measure)?;
+        self.laid_out_again()
+    }
+
     /// The first verse's syllable under the note as it would be typed, or nothing.
     pub fn lyric_of(&self, note: NoteRef) -> String {
         let Some((_, event)) = self.event_of(note) else {
@@ -425,6 +632,110 @@ impl Document {
         self.laid_out_again()
     }
 
+    /// See [`Editor::toggle_mark`].
+    pub fn toggle_mark(&mut self, note: NoteRef, mark: &str) -> Result<(), Error> {
+        self.editor.toggle_mark(note, mark)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_hairpin`].
+    pub fn toggle_hairpin(&mut self, note: NoteRef, crescendo: bool) -> Result<(), Error> {
+        self.editor.toggle_hairpin(note, crescendo)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_line`].
+    pub fn toggle_line(&mut self, note: NoteRef, last: usize, kind: LineKind) -> Result<(), Error> {
+        self.editor.toggle_line(note, last, kind)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_repeat`].
+    pub fn toggle_repeat(&mut self, measure: usize, forward: bool) -> Result<(), Error> {
+        self.editor.toggle_repeat(measure, forward)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_break`].
+    pub fn toggle_break(&mut self, measure: usize, page: bool) -> Result<(), Error> {
+        self.editor.toggle_break(measure, page)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_double_bar`].
+    pub fn toggle_double_bar(&mut self, measure: usize) -> Result<(), Error> {
+        self.editor.toggle_double_bar(measure)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::spread_chords`].
+    pub fn spread_chords(&mut self, from: usize, to: &[usize], first: usize, last: usize) -> Result<(), Error> {
+        self.editor.spread_chords(from, to, first, last)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::combine_parts`].
+    pub fn combine_parts(&mut self, from: &[usize], into: usize, first: usize, last: usize) -> Result<(), Error> {
+        self.editor.combine_parts(from, into, first, last)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_sign`].
+    pub fn toggle_sign(&mut self, measure: usize, coda: bool) -> Result<(), Error> {
+        self.editor.toggle_sign(measure, coda)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::copy_measures`].
+    pub fn copy_measures(&self, part: usize, first: usize, last: usize) -> Result<Clip, Error> {
+        Ok(self.editor.copy_measures(part, first, last)?)
+    }
+
+    /// See [`Editor::paste_measures`].
+    pub fn paste_measures(&mut self, part: usize, first: usize, clip: &Clip) -> Result<(), Error> {
+        self.editor.paste_measures(part, first, clip)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::run`].
+    pub fn run(&self, a: NoteRef, b: NoteRef) -> Vec<NoteRef> {
+        self.editor.run(a, b)
+    }
+
+    /// See [`Editor::whole_measures`].
+    pub fn whole_measures(&self, a: NoteRef, b: NoteRef) -> bool {
+        self.editor.whole_measures(a, b)
+    }
+
+    /// See [`Editor::copy_notes`].
+    pub fn copy_notes(&self, a: NoteRef, b: NoteRef) -> Result<Phrase, Error> {
+        Ok(self.editor.copy_notes(a, b)?)
+    }
+
+    /// See [`Editor::paste_notes`].
+    pub fn paste_notes(&mut self, at: NoteRef, phrase: &Phrase) -> Result<(), Error> {
+        self.editor.paste_notes(at, phrase)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::delete_notes`].
+    pub fn delete_notes(&mut self, a: NoteRef, b: NoteRef) -> Result<(), Error> {
+        self.editor.delete_notes(a, b)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::change_pitches`].
+    pub fn change_pitches(&mut self, a: NoteRef, b: NoteRef, change: PitchChange) -> Result<(), Error> {
+        self.editor.change_pitches(a, b, change)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_marks`].
+    pub fn toggle_marks(&mut self, a: NoteRef, b: NoteRef, mark: &str) -> Result<(), Error> {
+        self.editor.toggle_marks(a, b, mark)?;
+        self.laid_out_again()
+    }
+
     /// See [`Editor::write_rest`].
     pub fn write_rest(&mut self, note: NoteRef, length: Option<(NoteValue, u8)>) -> Result<(), Error> {
         self.editor.write_rest(note, length)?;
@@ -435,6 +746,26 @@ impl Document {
     pub fn triplet(&mut self, note: NoteRef) -> Result<(), Error> {
         self.editor.triplet(note)?;
         self.laid_out_again()
+    }
+
+    /// See [`Editor::tuplet`].
+    pub fn tuplet(&mut self, note: NoteRef, actual: u32) -> Result<(), Error> {
+        self.editor.tuplet(note, actual)?;
+        self.laid_out_again()
+    }
+
+    /// See [`Editor::toggle_grace`].
+    pub fn toggle_grace(&mut self, note: NoteRef) -> Result<NoteRef, Error> {
+        let at = self.editor.toggle_grace(note)?;
+        self.laid_out_again()?;
+        Ok(at)
+    }
+
+    /// See [`Editor::toggle_voice`].
+    pub fn toggle_voice(&mut self, note: NoteRef) -> Result<NoteRef, Error> {
+        let at = self.editor.toggle_voice(note)?;
+        self.laid_out_again()?;
+        Ok(at)
     }
 
     pub fn delete(&mut self, note: NoteRef) -> Result<(), Error> {
@@ -456,7 +787,8 @@ impl Document {
     }
 
     fn laid_out_again(&mut self) -> Result<(), Error> {
-        (self.options, self.pages) = lay_out(&self.editor)?;
+        self.revision += 1;
+        (self.options, self.pages) = lay_out(&self.editor, self.concert)?;
         if self.strip.is_some() {
             self.strip = Some(self.laid_in_a_line()?);
             self.line = OnceLock::new();
@@ -471,6 +803,41 @@ impl Document {
 
     pub fn is_modified(&self) -> bool {
         self.unsaved || self.editor.is_modified()
+    }
+
+    pub fn is_concert(&self) -> bool {
+        self.concert
+    }
+
+    /// Shows the transposing instruments as they sound, or as their players read them; the
+    /// file is not touched. `false` if no instrument of the score transposes.
+    pub fn set_concert(&mut self, concert: bool) -> Result<bool, Error> {
+        if concert && self.editor.concert().is_none() {
+            return Ok(false);
+        }
+        self.concert = concert;
+        let revision = self.revision;
+        self.laid_out_again()?;
+        // Nothing of the score changed.
+        self.revision = revision;
+        Ok(true)
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The score as the file that saving it would write.
+    pub fn bytes(&mut self) -> Result<Vec<u8>, Error> {
+        Ok(self.editor.save()?)
+    }
+
+    /// A score brought back from a copy of unsaved work; `opened` is the file it came from.
+    pub fn restored(bytes: Vec<u8>, title: String, opened: Option<PathBuf>) -> Result<Self, Error> {
+        let mut document = Self::from_bytes(bytes, title)?;
+        document.unbacked = opened;
+        document.unsaved = true;
+        Ok(document)
     }
 
     pub fn can_undo(&self) -> bool {
@@ -782,8 +1149,9 @@ impl Document {
         })
     }
 
-    /// Sends the pages to a printer of the system; `None` is the default one.
-    pub fn print(&self, fonts: &Fonts, printer: Option<String>, copies: u32) -> Result<(), Error> {
+    /// Sends the pages to a printer of the system; `None` is the default one. With `part`,
+    /// that part's own pages.
+    pub fn print(&self, fonts: &Fonts, printer: Option<String>, copies: u32, part: Option<usize>) -> Result<(), Error> {
         let job = craft_print::Job {
             printer,
             copies,
@@ -791,19 +1159,206 @@ impl Document {
             title: self.title.clone(),
             ..Default::default()
         };
-        craft_print::submit(&self.pdf(fonts)?, &job)?;
+        craft_print::submit(&self.pdf(fonts, part)?, &job)?;
         Ok(())
     }
 
-    pub fn pdf(&self, fonts: &Fonts) -> Result<Vec<u8>, Error> {
+    /// What a player would stop at, in words, each with the place it is about. `ranges` holds
+    /// the instrument ranges the user changed.
+    pub fn check(&self, lang: Lang, ranges: &settings::Ranges) -> Vec<Issue> {
+        // As written, also while the score is shown at concert pitch.
+        let score = &self.editor.import().score;
+        let changed = |part: &craft_notation::Part| {
+            let own = ranges.get(Instrument::of(part)?.id)?;
+            let midi = |text: &str| Pitch::parse(text).and_then(|p| u8::try_from(p.midi()).ok());
+            Some((midi(&own[0])?, midi(&own[1])?))
+        };
+        let found = craft_notation::check(score, |_, part| changed(part).or_else(|| usual_range(part)));
+        let said = |text: &'static str, part: usize, measure: usize, note: &str| {
+            let part_name = score.parts.get(part).map_or("", |p| p.name.as_str());
+            let number = self.measure_number(part, measure);
+            craft_i18n::fmt(text::tr(lang, text), &[("part", part_name), ("measure", &number), ("note", note)])
+        };
+        let mut issues: Vec<(usize, Issue)> = found
+            .into_iter()
+            .map(|finding| {
+                let (text, note) = match finding {
+                    Finding::OutOfRange { note, pitch } => (
+                        said(
+                            "{part}, measure {measure}: {note} is outside the range",
+                            note.part,
+                            note.measure,
+                            &pitch_name(pitch),
+                        ),
+                        Some(note),
+                    ),
+                    Finding::Silent { first, last } => {
+                        let mut measures = self.measure_number(0, first);
+                        if last > first {
+                            measures = format!("{measures}–{}", self.measure_number(0, last));
+                        }
+                        (
+                            text::fill(lang, "Nobody plays: measure {measure}", "measure", &measures),
+                            self.first_in(0, first),
+                        )
+                    }
+                    Finding::Length { part, measure } => (
+                        said(
+                            "{part}, measure {measure}: the notes do not fill the time signature",
+                            part,
+                            measure,
+                            "",
+                        ),
+                        self.first_in(part, measure),
+                    ),
+                    Finding::Tie { note } => (
+                        said("{part}, measure {measure}: a tie has no other end", note.part, note.measure, ""),
+                        Some(note),
+                    ),
+                    Finding::Slur { note } => (
+                        said("{part}, measure {measure}: a slur has no other end", note.part, note.measure, ""),
+                        Some(note),
+                    ),
+                };
+                (finding.measure(), Issue { text, note })
+            })
+            .collect();
+        for (_, note) in craft_engrave::crowded(&self.pages) {
+            let text = said("{part}, measure {measure}: lettering overlaps", note.part, note.measure, "");
+            issues.push((note.measure, Issue { text, note: Some(note) }));
+        }
+        issues.sort_by_key(|issue| issue.0);
+        issues.into_iter().map(|issue| issue.1).collect()
+    }
+
+    fn measure_number(&self, part: usize, measure: usize) -> String {
+        let number = self
+            .editor
+            .import()
+            .score
+            .parts
+            .get(part)
+            .and_then(|p| p.measures.get(measure))
+            .map(|m| m.number.clone());
+        number.filter(|n| !n.is_empty()).unwrap_or_else(|| (measure + 1).to_string())
+    }
+
+    /// The parts whose instrument is known, one for each instrument: its id, the name of the
+    /// part and the usual range.
+    pub fn ranged_instruments(&self) -> Vec<(&'static str, String, [String; 2])> {
+        let mut found: Vec<(&'static str, String, [String; 2])> = Vec::new();
+        for part in &self.editor.import().score.parts {
+            let Some(instrument) = Instrument::of(part) else { continue };
+            let Some((low, high)) = instrument.range() else { continue };
+            if found.iter().all(|f| f.0 != instrument.id) {
+                found.push((instrument.id, part.name.clone(), [midi_name(low), midi_name(high)]));
+            }
+        }
+        found
+    }
+
+    /// A file name for each part's own PDF, from the piece and the instrument: two
+    /// instruments of one name are numbered.
+    pub fn part_files(&self) -> Vec<String> {
+        let title = file_name_part(&self.title);
+        let mut taken: Vec<String> = Vec::new();
+        for (index, part) in self.score().parts.iter().enumerate() {
+            let mut name = file_name_part(&part.name);
+            if name.is_empty() {
+                name = (index + 1).to_string();
+            }
+            let stem = if title.is_empty() { name } else { format!("{title} - {name}") };
+            let mut file = format!("{stem}.pdf");
+            let mut number = 2;
+            // Compared without case: two such names are one file on Windows and macOS.
+            while taken.iter().any(|other| other.to_lowercase() == file.to_lowercase()) {
+                file = format!("{stem} {number}.pdf");
+                number += 1;
+            }
+            taken.push(file);
+        }
+        taken
+    }
+
+    /// Writes every part's PDF into `folder`, and says where. No file already there is
+    /// replaced: the new one is numbered instead.
+    pub fn save_parts(&self, fonts: &Fonts, folder: &Path) -> Result<Vec<PathBuf>, Error> {
+        let mut saved = Vec::new();
+        for (part, file) in self.part_files().into_iter().enumerate() {
+            let pdf = self.pdf(fonts, Some(part))?;
+            let stem = file.trim_end_matches(".pdf");
+            let mut path = folder.join(&file);
+            let mut number = 2;
+            let mut out = loop {
+                match std::fs::File::options().write(true).create_new(true).open(&path) {
+                    Ok(out) => break out,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists && number < 1000 => {
+                        path = folder.join(format!("{stem} ({number}).pdf"));
+                        number += 1;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            };
+            std::io::Write::write_all(&mut out, &pdf)?;
+            saved.push(path);
+        }
+        Ok(saved)
+    }
+
+    /// The score as a PDF, or the part `part` alone, laid out for its player.
+    pub fn pdf(&self, fonts: &Fonts, part: Option<usize>) -> Result<Vec<u8>, Error> {
+        let alone = match part {
+            Some(part) => {
+                let score = self.score().single_part(part).ok_or(EditError::NoNote)?;
+                let options = Options::for_score(&score);
+                Some((craft_engrave::engrave(&score, &options)?, options))
+            }
+            None => None,
+        };
+        let (pages, options) = alone.as_ref().map_or((&self.pages, &self.options), |(p, o)| (p, o));
         let text: Vec<&[u8]> = fonts.text.iter().map(Vec::as_slice).collect();
         Ok(craft_engrave::to_pdf(
-            &self.pages,
-            &self.options,
+            pages,
+            options,
             PdfFonts {
                 music: MUSIC_FONT,
                 text: &text,
             },
         )?)
     }
+}
+
+/// The text as a piece of a file name that every system takes.
+fn file_name_part(text: &str) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() || r#"/\:*?"<>|"#.contains(c) { '-' } else { c })
+        .take(60)
+        .collect();
+    cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_owned()
+}
+
+/// Something the check found, and the note to go to.
+pub struct Issue {
+    pub text: String,
+    pub note: Option<NoteRef>,
+}
+
+/// `C4`, `F♯5`, `B♭3`.
+fn pitch_name(pitch: Pitch) -> String {
+    let sign = match pitch.alter {
+        a if a >= 1.5 => "𝄪",
+        a if a >= 0.5 => "♯",
+        a if a <= -1.5 => "𝄫",
+        a if a <= -0.5 => "♭",
+        _ => "",
+    };
+    format!("{:?}{sign}{}", pitch.step, pitch.octave)
+}
+
+/// The name of a MIDI number, with a sharp where one is needed.
+fn midi_name(midi: u8) -> String {
+    const NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    let name = NAMES.get(usize::from(midi % 12)).copied().unwrap_or("C");
+    format!("{name}{}", i32::from(midi / 12) - 1)
 }

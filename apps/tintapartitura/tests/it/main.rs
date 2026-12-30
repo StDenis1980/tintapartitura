@@ -12,7 +12,7 @@ fn a_score_is_drawn_and_written_to_pdf() {
     let large = document.draw(0, 2.0, &fonts).unwrap();
     assert!(large.width > small.width);
     assert!(small.rgba.as_chunks::<4>().0.iter().any(|p| p[0] < 128), "the page is blank");
-    assert!(document.pdf(&fonts).unwrap().starts_with(b"%PDF"));
+    assert!(document.pdf(&fonts, None).unwrap().starts_with(b"%PDF"));
 }
 
 #[test]
@@ -318,4 +318,58 @@ fn the_consent_to_error_reports_stays_on_its_computer() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(two.get().reports.consent, None);
     assert!(two.get().reports.install_id.is_empty());
+}
+
+#[test]
+fn every_part_gets_its_own_pdf_and_none_is_replaced() {
+    let fonts = Fonts::load().unwrap();
+    let two = SCORE.replace(
+        "</score-part></part-list>",
+        r#"</score-part><score-part id="P2"><part-name>Flute</part-name></score-part></part-list>"#,
+    );
+    let two = two.replace(
+        "</part></score-partwise>",
+        r#"</part><part id="P2"><measure number="1"><attributes><divisions>1</divisions></attributes>
+<note><rest/><duration>4</duration></note></measure></part></score-partwise>"#,
+    );
+    let document = Document::from_bytes(two.into(), "Air: a/b".into()).unwrap();
+    let folder = std::env::temp_dir().join(format!("tintapartitura-parts-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let first = document.save_parts(&fonts, &folder).unwrap();
+    let again = document.save_parts(&fonts, &folder).unwrap();
+    assert_eq!(first.len(), 2);
+    assert!(
+        first
+            .iter()
+            .chain(&again)
+            .all(|p| p.parent() == Some(folder.as_path()) && p.is_file()),
+        "{first:?} {again:?}"
+    );
+    assert!(
+        again.iter().all(|p| !first.contains(p)) && first[0] != first[1],
+        "{first:?} {again:?}"
+    );
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_kept_template_starts_a_new_piece_and_can_be_deleted() {
+    let dir = std::env::temp_dir().join(format!("tintapartitura-templates-{}", std::process::id()));
+    let document = Document::from_bytes(SCORE.into(), "test".into()).unwrap();
+    tintapartitura::templates::save(&dir, "Duo/band", &document.template().unwrap()).unwrap();
+    let names = tintapartitura::templates::list(&dir);
+    assert_eq!(names.len(), 1, "{names:?}");
+    let score = tintapartitura::templates::read(&dir, &names[0]).unwrap();
+    let new = Document::from_template(score, 4, "Next", "").unwrap();
+    assert_eq!(
+        (new.title.as_str(), new.parts(), new.measures(0).len()),
+        ("Next", document.parts(), 4)
+    );
+    assert!(
+        new.is_modified() && new.measures(0).iter().all(|m| !m.1),
+        "it starts empty and unsaved"
+    );
+    tintapartitura::templates::remove(&dir, &names[0]).unwrap();
+    assert!(tintapartitura::templates::list(&dir).is_empty());
+    std::fs::remove_dir_all(dir).unwrap();
 }

@@ -19,6 +19,8 @@ craft-i18n-build = { git = "https://github.com/StDenis1980/craft-libs", rev = "f
 craft-keymap = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6", features = ["egui"] }
 craft-settings = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
 craft-print = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
+# Only to turn on the fonts with the signs: ✕, ⚠, ♭, ♯.
+egui = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d", features = ["monochrome_emoji_fonts"] }
 eframe = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
 getrandom = "0.4"
 log = "0.4"

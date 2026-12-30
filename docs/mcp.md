@@ -42,13 +42,37 @@ comes with the window's control channel.
 | `add_to_chord`, `tie` | Adds a note above a chord; ties a note to the next one or takes the tie away |
 | `write_rest`, `set_length`, `triplet`, `delete_note` | Rests, lengths, triplets, deleting |
 | `slur`, `unslur` | Slurs a note to the next one of its voice; takes slurs away |
+| `toggle_mark` | Puts or takes staccato, accent, tenuto, marcato or a fermata |
+| `set_text`, `set_tempo` | Words or a tempo mark over a note |
+| `insert_measure`, `delete_measure` | A measure in the middle, in every part |
+| `set_clef`, `set_pickup` | A clef from a measure on; a pickup before the first full measure |
+| `transpose` | The whole score, or one `part`, up or down, keys and chord symbols too |
+| `set_score_info` | The title and the composer |
+| `copy_measures` | Puts the music of other measures in place of these |
+| `toggle_line` | Puts or takes an 8va, 8vb or pedal line, to the end of a measure |
+| `toggle_hairpin`, `toggle_repeat` | Puts or takes a crescendo or diminuendo; the start or end of a repeat |
+| `second_voice` | Adds, goes to or takes away a second voice in a measure |
+| `toggle_grace` | Puts or takes a grace note before a note |
+| `set_page` | Sets the paper and the staff height |
+| `toggle_break` | Makes a measure start a new line or page, or takes that away |
+| `toggle_double_bar`, `toggle_sign` | Puts or takes a double bar line; a segno or coda |
+| `toggle_ending`, `set_rehearsal` | A first or second ending over measures; a boxed rehearsal mark |
 | `set_dynamic`, `set_lyric`, `set_chord_symbol` | A dynamic mark, a lyric syllable, a chord symbol such as `F#m7` |
 | `set_key`, `set_meter` | Key (sharps or flats) and meter from a measure on |
 | `append_measure`, `remove_last_measure` | Add an empty measure at the end; remove an empty last one |
 | `add_instrument`, `remove_instrument` | Add a part under the others; take a part out |
 | `undo`, `redo` | Take back or redo a change |
 | `render_page` | A PNG of a page as it is now |
-| `export_pdf` | The whole score as a PDF, to a new file |
+| `new_from_template` | A new empty score for the players of a template or another score |
+| `save_template` | The players, key, time signature and page, without music |
+| `letter_rehearsals` | Rehearsal letters every so many measures, or after double bars |
+| `spread_chords` | The chords of a passage written out over instruments |
+| `combine_parts` | Several instruments gathered into chords of one |
+| `copy_notes` | Chords and rests from one note to another written elsewhere |
+| `check_score` | What a player would stop at before printing: range, gaps, ties, overlaps |
+| `export_parts` | every instrument's part as its own PDF in a write folder |
+| `export_parts` | Every instrument's part as its own PDF in a write folder |
+| `export_pdf` | A PDF of the whole score, or of one `part` |
 | `save_score` | MusicXML, to a new file or over the opened one with `overwrite` |
 
 Parts, measures, notes and pages count from 1. `note` counts the notes and rests of a measure in file

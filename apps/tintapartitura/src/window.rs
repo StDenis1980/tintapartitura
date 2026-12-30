@@ -1,12 +1,13 @@
 //! The viewer window: the pages one under another, with zoom and PDF export.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use craft_keymap::{CommandRef, Keymap};
-use craft_notation::{NoteRef, NoteValue, PitchChange, Step};
+use craft_notation::{Clip, LineKind, NoteRef, NoteValue, Phrase, PitchChange, Step};
 use craft_settings::SettingsStore;
 use eframe::egui;
+use tintapartitura::recovery::{self, Keeper};
 
 use crate::bar::{Search, Tab};
 use crate::new_score::{Answer, NewScoreDialog};
@@ -16,7 +17,7 @@ use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
-use tintapartitura::{Document, Fonts};
+use tintapartitura::{Document, Fonts, PAPERS, STAFF_MM, templates};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
@@ -30,12 +31,38 @@ pub const LENGTHS: [(&str, NoteValue); 6] = [
     ("note.length_32", NoteValue::N32),
 ];
 
+/// What was copied: whole measures with all that is in them, or a run of notes.
+#[derive(Clone)]
+pub enum Copied {
+    Measures(Clip),
+    Notes(Phrase),
+}
+
+/// A note head held with the mouse, and how many staff steps up it has been taken.
+struct Drag {
+    note: NoteRef,
+    from: egui::Pos2,
+    steps: i8,
+}
+
+/// The staff steps (a line to the space next to it) in moving `up` points where the staff
+/// space is `space` points.
+fn steps_of(up: f32, space: f32) -> i8 {
+    (2.0 * up / space.max(1.0)).round().clamp(-21.0, 21.0) as i8
+}
+
 pub struct Viewer {
     fonts: Result<Fonts, String>,
     pub document: Option<Document>,
     /// Where the open score was read from, and where Save writes.
     pub path: Option<PathBuf>,
     pub selected: Option<NoteRef>,
+    /// The note at the other end of a run, picked with Shift.
+    pub until: Option<NoteRef>,
+    /// The note being dragged.
+    drag: Option<Drag>,
+    /// What was last copied.
+    pub clip: Option<Copied>,
     /// The selected note has just been written, so the next letter goes to the one after it.
     typed: bool,
     /// The length notes are written with while typing goes on.
@@ -64,7 +91,26 @@ pub struct Viewer {
     pub tab: Tab,
     pub search: Option<Search>,
     new_score: Option<NewScoreDialog>,
+    /// The title and composer being changed.
+    info: Option<(String, String)>,
+    /// The semitones the score is about to be moved by.
+    transposing: Option<(i8, Option<usize>)>,
+    /// The part the "Save a part" dialog has chosen, while it is open.
+    pub(crate) check: Option<crate::check_window::CheckWindow>,
+    /// Whether the list of changes is open.
+    pub(crate) news: bool,
+    pub(crate) arrange: Option<crate::arrange_window::ArrangeWindow>,
+    /// The name being typed for a new template.
+    naming_template: Option<String>,
+    exporting_part: Option<Option<usize>>,
+    /// Why the last file did not open, until the person closes the dialog that says it.
+    failed: Option<String>,
     printing: Option<PrintDialog>,
+    /// The paper and staff height being chosen.
+    paging: Option<(Option<usize>, f32)>,
+    keeper: Keeper,
+    /// Copies of unsaved work an earlier run left, waiting to be asked about.
+    left: Vec<recovery::Copy>,
     /// The answer of a print job that is being sent.
     pub sent: Option<mpsc::Receiver<Result<(), String>>>,
 }
@@ -73,6 +119,15 @@ enum Leave {
     Close,
     Open(PathBuf),
     Show(Box<Document>),
+}
+
+/// Whether a command writes into the score's notes or measures.
+fn changes_notes(command: &str) -> bool {
+    let moves = matches!(
+        command,
+        "note.first" | "note.previous" | "note.next" | "note.extend_previous" | "note.extend_next" | "note.line_above" | "note.line_below"
+    );
+    (command.starts_with("note.") && !moves) || command.starts_with("measure.") || matches!(command, "edit.paste" | "score.transpose")
 }
 
 /// The note length a command chooses.
@@ -102,10 +157,33 @@ fn draw_ghost(painter: &egui::Painter, middle: egui::Pos2, space: f32, colour: e
     }
 }
 
+/// The list of parts in a dialog, with "All parts" first when `all` may be chosen.
+fn part_choice(ui: &mut egui::Ui, lang: craft_i18n::Lang, id: &str, names: &[String], part: &mut Option<usize>, all: bool) {
+    ui.horizontal(|ui| {
+        let label = ui.label(tr(lang, "Part"));
+        let shown = part
+            .and_then(|i| names.get(i))
+            .map_or_else(|| tr(lang, "All parts").to_owned(), Clone::clone);
+        egui::ComboBox::from_id_salt(id)
+            .selected_text(shown)
+            .show_ui(ui, |ui| {
+                if all {
+                    ui.selectable_value(part, None, tr(lang, "All parts"));
+                }
+                for (i, name) in names.iter().enumerate() {
+                    ui.selectable_value(part, Some(i), name);
+                }
+            })
+            .response
+            .labelled_by(label.id);
+    });
+}
+
 struct PrintDialog {
     printers: Vec<craft_print::Printer>,
     chosen: Option<String>,
     copies: u32,
+    part: Option<usize>,
 }
 
 /// What "Share Tinta Office" copies. Nothing is sent: `ref=app` only lets the website tell a
@@ -157,6 +235,9 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 document: None,
                 path: None,
                 selected: None,
+                clip: None,
+                drag: None,
+                until: None,
                 typed: false,
                 pen: None,
                 reveal: false,
@@ -180,7 +261,18 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 tab: Tab::Home,
                 search: None,
                 new_score: None,
+                info: None,
+                transposing: None,
+                exporting_part: None,
+                check: None,
+                news: false,
+                arrange: None,
+                naming_template: None,
+                failed: None,
                 printing: None,
+                paging: None,
+                keeper: Keeper::default(),
+                left: Vec::new(),
                 sent: None,
             };
             if let Err(error) = &viewer.fonts {
@@ -188,6 +280,9 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
             }
             if let Some(path) = score {
                 viewer.open(path);
+            }
+            if let Some(dir) = viewer.recovery_dir() {
+                viewer.left = recovery::left_behind(&dir);
             }
             Ok(Box::new(viewer))
         }),
@@ -269,9 +364,39 @@ impl Viewer {
     }
 
     pub fn run(&mut self, ctx: &egui::Context, command: &str) {
+        // At concert pitch the letters on the page are not the ones the file holds: no writing.
+        if self.document.as_ref().is_some_and(Document::is_concert) && changes_notes(command) {
+            self.message = tr(self.lang, "Concert pitch is for looking: switch it off to edit").to_owned();
+            return;
+        }
         match command {
-            "file.new" => self.new_score = Some(NewScoreDialog::default()),
+            "file.new" => self.new_score = Some(NewScoreDialog::with_templates(self.templates())),
+            "score.transpose" => self.transposing = Some((2, None)),
+            "score.page" => self.paging = self.document.as_ref().map(Document::page_setup),
+            "score.info" => {
+                self.info = self
+                    .document
+                    .as_ref()
+                    .map(|d| (d.score().title.clone(), d.score().composer.clone()))
+            }
             "file.open" => self.choose_and_open(),
+            "measure.insert" | "measure.delete" => {
+                if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
+                    let result = if command == "measure.insert" {
+                        document.insert_measure(note.measure)
+                    } else {
+                        document.delete_measure(note.measure)
+                    };
+                    if self.edited(Some(result)) {
+                        // The note is another one now: the start of the same place is picked.
+                        let here = self.document.as_ref().and_then(|d| {
+                            d.first_in(note.part, note.measure)
+                                .or_else(|| d.first_in(note.part, note.measure.checked_sub(1)?))
+                        });
+                        self.select(here);
+                    }
+                }
+            }
             "measure.add" => {
                 let result = self.document.as_mut().map(Document::append_measure);
                 self.edited(result);
@@ -288,6 +413,10 @@ impl Viewer {
             }
             "edit.undo" => self.history(false),
             "edit.redo" => self.history(true),
+            "edit.copy" => self.copy(ctx),
+            "edit.paste" => self.paste(),
+            "note.extend_previous" => self.extend_selection(false),
+            "note.extend_next" => self.extend_selection(true),
             "note.first" => {
                 if let Some(note) = self.document.as_ref().and_then(|d| d.first_in(0, 0)) {
                     self.reveal = true;
@@ -319,13 +448,51 @@ impl Viewer {
             "note.chord_a" => self.add_to_chord(Step::A),
             "note.chord_b" => self.add_to_chord(Step::B),
             "note.tie" => self.tie(),
+            "note.text" => self.type_words(ctx, Kind::Text),
+            "note.tempo" => self.type_words(ctx, Kind::Tempo),
+            "measure.rehearsal" => self.type_words(ctx, Kind::Rehearsal),
+            "measure.ending_1" | "measure.ending_2" => {
+                if let Some((first, last)) = self.passage() {
+                    let number = if command == "measure.ending_1" { 1 } else { 2 };
+                    let result = self.document.as_mut().map(|d| d.toggle_ending(first, last, number));
+                    self.edited(result);
+                }
+            }
             "note.lyric" => self.type_words(ctx, Kind::Lyric),
             "note.chord_symbol" => self.type_words(ctx, Kind::Chord),
             "note.rest" => self.rest(),
-            "note.triplet" => self.triplet(),
+            "note.triplet" => self.tuplet(3),
+            "note.quintuplet" => self.tuplet(5),
+            "note.sextuplet" => self.tuplet(6),
+            "note.grace" | "note.second_voice" => {
+                if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
+                    let done = if command == "note.grace" {
+                        document.toggle_grace(note)
+                    } else {
+                        document.toggle_voice(note)
+                    };
+                    match done {
+                        Ok(at) => {
+                            self.edited(Some(Ok(())));
+                            self.select(Some(at));
+                        }
+                        Err(error) => {
+                            self.edited(Some(Err(error)));
+                        }
+                    }
+                }
+            }
             "note.dot" => self.dot(),
             "note.delete" => self.delete(),
-            "file.save_pdf" => self.export(),
+            "file.save_pdf" => self.export(None),
+            "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
+            "file.save_all_parts" => self.export_all_parts(),
+            "score.check" => self.show_check(),
+            "note.spread_chords" => self.show_arrange(false),
+            "note.combine_parts" => self.show_arrange(true),
+            "measure.letters_every_8" => self.letter_rehearsals(Some(8)),
+            "measure.letters_at_double_bars" => self.letter_rehearsals(None),
+            "file.save_template" => self.naming_template = self.document.as_ref().map(|d| d.title.clone()),
             "file.print" => self.show_print(),
             "view.zoom_in" => self.set_zoom(self.zoom * ZOOM_STEP),
             "view.zoom_out" => self.set_zoom(self.zoom / ZOOM_STEP),
@@ -350,6 +517,67 @@ impl Viewer {
                     self.edited(result);
                 }
             }
+            "note.crescendo" | "note.diminuendo" => {
+                if let Some(note) = self.selected {
+                    let result = self.document.as_mut().map(|d| d.toggle_hairpin(note, command == "note.crescendo"));
+                    self.edited(result);
+                }
+            }
+            "note.line_8va" | "note.line_8vb" | "note.pedal_line" => {
+                if let Some(note) = self.selected {
+                    let kind = match command {
+                        "note.line_8va" => LineKind::OctaveUp,
+                        "note.line_8vb" => LineKind::OctaveDown,
+                        _ => LineKind::Pedal,
+                    };
+                    // Over a passage picked with Shift, from whichever end comes first.
+                    let other = self.until.map_or(note.measure, |n| n.measure);
+                    let from = if other < note.measure {
+                        self.document.as_ref().and_then(|d| d.first_in(note.part, other))
+                    } else {
+                        None
+                    };
+                    let result = self
+                        .document
+                        .as_mut()
+                        .map(|d| d.toggle_line(from.unwrap_or(note), other.max(note.measure), kind));
+                    self.edited(result);
+                }
+            }
+            "measure.repeat_start" | "measure.repeat_end" => {
+                if let Some(note) = self.selected {
+                    let forward = command == "measure.repeat_start";
+                    let result = self.document.as_mut().map(|d| d.toggle_repeat(note.measure, forward));
+                    self.edited(result);
+                }
+            }
+            "measure.double_bar" | "measure.segno" | "measure.coda" => {
+                if let Some(note) = self.selected {
+                    let result = self.document.as_mut().map(|d| match command {
+                        "measure.double_bar" => d.toggle_double_bar(note.measure),
+                        _ => d.toggle_sign(note.measure, command == "measure.coda"),
+                    });
+                    self.edited(result);
+                }
+            }
+            "measure.system_break" | "measure.page_break" => {
+                if let Some(note) = self.selected {
+                    let page = command == "measure.page_break";
+                    let result = self.document.as_mut().map(|d| d.toggle_break(note.measure, page));
+                    self.edited(result);
+                }
+            }
+            _ if command.starts_with("note.mark_") => {
+                if let Some(note) = self.selected {
+                    let mark = command.trim_start_matches("note.mark_");
+                    let run = self.range();
+                    let result = self.document.as_mut().map(|d| match run {
+                        Some((a, b)) => d.toggle_marks(a, b, mark),
+                        None => d.toggle_mark(note, mark),
+                    });
+                    self.edited(result);
+                }
+            }
             _ if command.starts_with("note.dynamic_") => {
                 if let Some(note) = self.selected {
                     let mark = command.trim_start_matches("note.dynamic_");
@@ -358,6 +586,23 @@ impl Viewer {
                 }
             }
             "view.page" | "view.strip" => self.set_strip(command == "view.strip"),
+            "view.concert" => {
+                if let Some(document) = &mut self.document {
+                    let concert = !document.is_concert();
+                    match document.set_concert(concert) {
+                        Ok(true) => {
+                            self.message = if concert {
+                                tr(self.lang, "Concert pitch: as the instruments sound").to_owned()
+                            } else {
+                                String::new()
+                            };
+                            self.redraw();
+                        }
+                        Ok(false) => self.message = tr(self.lang, "No instrument of this score transposes").to_owned(),
+                        Err(error) => self.message = error.to_string(),
+                    }
+                }
+            }
             "view.keys" => {
                 self.store.update(|prefs| prefs.general.key_strip = !prefs.general.key_strip);
             }
@@ -369,6 +614,7 @@ impl Viewer {
                     .update(|prefs| prefs.general.properties_panel = !prefs.general.properties_panel);
             }
 
+            "app.whats_new" => self.news = true,
             "app.search" => self.search = Some(Search::default()),
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
@@ -403,14 +649,20 @@ impl Viewer {
         let platform = self.keymap.platform();
         ui.input_mut(|input| {
             for (index, event) in input.events.iter().enumerate() {
-                let egui::Event::Key {
-                    key,
-                    pressed: true,
-                    modifiers,
-                    ..
-                } = event
-                else {
-                    continue;
+                // The system's copy, cut and paste arrive as events of their own, in place of
+                // their keys.
+                let command = egui::Modifiers::COMMAND;
+                let (key, modifiers) = match event {
+                    egui::Event::Key {
+                        key,
+                        pressed: true,
+                        modifiers,
+                        ..
+                    } => (*key, *modifiers),
+                    egui::Event::Copy => (egui::Key::C, command),
+                    egui::Event::Cut => (egui::Key::X, command),
+                    egui::Event::Paste(_) => (egui::Key::V, command),
+                    _ => continue,
                 };
                 let found = COMMANDS.iter().find(|(id, ..)| {
                     // Arrows scroll the pages until a note is chosen.
@@ -420,7 +672,7 @@ impl Viewer {
                     self.keymap
                         .bindings(&CommandRef::new(*id))
                         .iter()
-                        .any(|binding| craft_keymap::egui::matches(&binding.trigger.chord, *key, modifiers, platform))
+                        .any(|binding| craft_keymap::egui::matches(&binding.trigger.chord, key, &modifiers, platform))
                 });
                 if let Some(&(id, ..)) = found {
                     input.events.remove(index);
@@ -457,12 +709,125 @@ impl Viewer {
             Ok(document) => {
                 self.message.clear();
                 self.document = Some(document);
+                self.remember(&path);
                 self.path = Some(path);
                 self.select(None);
                 self.as_chosen();
                 self.redraw();
             }
-            Err(error) => self.message = fill(self.lang, "Could not open the file: {error}", "error", &error.to_string()),
+            Err(error) => {
+                self.message = fill(self.lang, "Could not open the file: {error}", "error", &error.to_string());
+                // Said in a window of its own: a line at the foot is easy to miss.
+                self.failed = Some(self.message.clone());
+            }
+        }
+    }
+
+    fn remember(&mut self, path: &Path) {
+        let whole = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
+        self.store.update(|prefs| prefs.general.remember(&whole));
+    }
+
+    fn recovery_dir(&self) -> Option<PathBuf> {
+        self.store.dir().map(|dir| dir.join("recovery"))
+    }
+
+    /// Copies unsaved work aside, and drops the copy once there is none.
+    fn keep_copy(&mut self, ctx: &egui::Context) {
+        let Some(dir) = self.recovery_dir() else { return };
+        let Some(document) = self.document.as_mut().filter(|d| d.is_modified()) else {
+            self.keeper.clear();
+            return;
+        };
+        let (revision, now) = (document.revision(), std::time::Instant::now());
+        if self.keeper.due(revision, now) {
+            let kept = document.bytes().map_err(|e| e.to_string()).and_then(|bytes| {
+                self.keeper
+                    .keep(&dir, &bytes, self.path.as_deref(), revision, now)
+                    .map_err(|e| e.to_string())
+            });
+            if let Err(error) = kept {
+                log::warn!("no copy of the unsaved work was kept: {error}");
+            }
+        }
+        // The window may get no more events while the person reads: wake up for the next copy.
+        ctx.request_repaint_after(recovery::EVERY);
+    }
+
+    /// Asks about the newest copy an earlier run left behind.
+    fn recovery_dialog(&mut self, ctx: &egui::Context) {
+        // Never over a score in use: restoring would take its place.
+        if self.document.as_ref().is_some_and(Document::is_modified) {
+            return;
+        }
+        let Some(copy) = self.left.first() else { return };
+        let lang = self.lang;
+        let opened = copy.opened();
+        let (mut restore, mut delete, mut later) = (false, false, false);
+        let response = egui::Modal::new(egui::Id::unique("recovery")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(tr(lang, "Restore unsaved work?"));
+            ui.label(tr(lang, "The program closed before this score was saved."));
+            if let Some(path) = &opened {
+                ui.label(path.display().to_string());
+            }
+            ui.horizontal(|ui| {
+                restore = ui.button(tr(lang, "Restore")).clicked();
+                delete = ui.button(tr(lang, "Delete the copy")).clicked();
+                later = ui.button(tr(lang, "Ask later")).clicked();
+            });
+        });
+        if restore {
+            self.restore();
+        } else if delete {
+            self.left.remove(0).remove();
+        } else if later || response.should_close() {
+            self.left.clear();
+        }
+    }
+
+    fn restore(&mut self) {
+        if self.left.is_empty() {
+            return;
+        }
+        let copy = self.left.remove(0);
+        let opened = copy.opened();
+        let title = opened
+            .as_deref()
+            .and_then(Path::file_stem)
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let restored = copy
+            .score()
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| Document::restored(bytes, title, opened.clone()).map_err(|e| e.to_string()));
+        match restored {
+            Ok(document) => {
+                self.message.clear();
+                self.keeper.adopt(copy, document.revision());
+                self.document = Some(document);
+                self.path = opened;
+                self.select(None);
+                self.as_chosen();
+                self.redraw();
+            }
+            // The copy stays for another try.
+            Err(error) => self.failed = Some(fill(self.lang, "Could not open the file: {error}", "error", &error)),
+        }
+    }
+
+    fn failure_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some(text) = &self.failed else { return };
+        let mut close = false;
+        let response = egui::Modal::new(egui::Id::unique("could not open")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.label(text);
+            close = ui.button(tr(lang, "Close")).clicked();
+            close |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if close || response.should_close() {
+            self.failed = None;
         }
     }
 
@@ -478,6 +843,118 @@ impl Viewer {
         self.redraw();
     }
 
+    fn transpose_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let names = self.part_names();
+        let Some((semitones, part)) = &mut self.transposing else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("transpose")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(tr(lang, "Transpose"));
+            if names.len() > 1 {
+                part_choice(ui, lang, "transposed part", &names, part, true);
+            }
+            ui.horizontal(|ui| {
+                let label = ui.label(tr(lang, "Semitones"));
+                ui.add(egui::DragValue::new(semitones).range(-12..=12)).labelled_by(label.id);
+            });
+            ui.label(egui::RichText::new(tr(lang, "Up with a positive number, down with a negative one.")).weak());
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            if let Some((semitones, part)) = self.transposing.take() {
+                let result = self.document.as_mut().map(|d| d.transpose(semitones, part));
+                self.edited(result);
+            }
+        } else if cancel || response.should_close() {
+            self.transposing = None;
+        }
+    }
+
+    fn info_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some((title, composer)) = &mut self.info else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("title and composer")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(tr(lang, "Title and composer"));
+            egui::Grid::new("title and composer fields")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    for (label, text) in [(tr(lang, "Title"), title), (tr(lang, "Composer"), composer)] {
+                        let label = ui.label(label);
+                        ui.add(egui::TextEdit::singleline(text).desired_width(280.0)).labelled_by(label.id);
+                        ui.end_row();
+                    }
+                });
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            if let Some((title, composer)) = self.info.take() {
+                let result = self
+                    .document
+                    .as_mut()
+                    .map(|d| d.set_title(&title).and_then(|()| d.set_composer(&composer)));
+                self.edited(result);
+            }
+        } else if cancel || response.should_close() {
+            self.info = None;
+        }
+    }
+
+    fn page_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some((paper, staff)) = &mut self.paging else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("page setup")).show(ctx, |ui| {
+            ui.set_width(360.0);
+            ui.heading(tr(lang, "Page setup"));
+            egui::Grid::new("page setup fields")
+                .num_columns(2)
+                .spacing([12.0, 8.0])
+                .show(ui, |ui| {
+                    let label = ui.label(tr(lang, "Paper"));
+                    let name = |i: Option<usize>| tr(lang, i.and_then(|i| PAPERS.get(i)).map_or("As in the file", |p| p.1));
+                    egui::ComboBox::from_id_salt("paper")
+                        .selected_text(name(*paper))
+                        .show_ui(ui, |ui| {
+                            for i in 0..PAPERS.len() {
+                                ui.selectable_value(paper, Some(i), name(Some(i)));
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id);
+                    ui.end_row();
+                    let label = ui.label(tr(lang, "Staff height, mm"));
+                    ui.add(egui::DragValue::new(staff).range(STAFF_MM).speed(0.05).fixed_decimals(1))
+                        .labelled_by(label.id);
+                    ui.end_row();
+                });
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            if let Some((paper, staff)) = self.paging.take() {
+                let result = self.document.as_mut().map(|d| d.set_page(paper, Some(staff)));
+                self.edited(result);
+            }
+        } else if cancel || response.should_close() {
+            self.paging = None;
+        }
+    }
+
     fn new_score_dialog(&mut self, ctx: &egui::Context) {
         let Some(dialog) = &mut self.new_score else { return };
         match dialog.show(ctx, self.lang) {
@@ -485,14 +962,102 @@ impl Viewer {
             Answer::Cancel => self.new_score = None,
             Answer::Create(xml) => {
                 self.new_score = None;
-                match Document::new_score(xml) {
-                    Ok(document) if self.document.as_ref().is_some_and(Document::is_modified) => {
-                        self.asking = Some(Leave::Show(Box::new(document)));
-                    }
-                    Ok(document) => self.show_new(document),
-                    Err(error) => self.message = error.to_string(),
+                self.take_new(Document::new_score(xml));
+            }
+            Answer::FromTemplate {
+                name,
+                title,
+                composer,
+                measures,
+            } => {
+                self.new_score = None;
+                if let Some(dir) = self.template_dir() {
+                    let made = templates::read(&dir, &name).and_then(|score| Document::from_template(score, measures, &title, &composer));
+                    self.take_new(made);
                 }
             }
+            Answer::Forget(name) => {
+                if let Some(dir) = self.store.dir().map(|dir| dir.join("templates")) {
+                    match templates::remove(&dir, &name) {
+                        Ok(()) => dialog.forget(&name),
+                        Err(error) => self.message = error.to_string(),
+                    }
+                }
+            }
+        }
+    }
+
+    fn letter_rehearsals(&mut self, every: Option<u32>) {
+        match self.document.as_mut().map(|d| d.letter_rehearsals(every)) {
+            Some(Ok(0)) => {
+                let why = if every.is_some() {
+                    "The score is too short for that."
+                } else {
+                    "The score has no double bar lines."
+                };
+                self.message = tr(self.lang, why).to_owned();
+            }
+            Some(result) => {
+                self.edited(Some(result.map(drop)));
+            }
+            None => {}
+        }
+    }
+
+    /// Shows the score just set up, after asking about one with unsaved changes.
+    fn take_new(&mut self, made: Result<Document, tintapartitura::Error>) {
+        match made {
+            Ok(document) if self.document.as_ref().is_some_and(Document::is_modified) => {
+                self.asking = Some(Leave::Show(Box::new(document)));
+            }
+            Ok(document) => self.show_new(document),
+            Err(error) => self.message = error.to_string(),
+        }
+    }
+
+    fn template_dir(&self) -> Option<PathBuf> {
+        self.store.dir().map(|dir| dir.join("templates"))
+    }
+
+    fn templates(&self) -> Vec<String> {
+        self.template_dir().map(|dir| templates::list(&dir)).unwrap_or_default()
+    }
+
+    fn name_template_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some(name) = &mut self.naming_template else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("save as template")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(tr(lang, "Save as template"));
+            ui.label(tr(lang, "Keeps the instruments, key, time signature and page, without the music."));
+            let label = ui.label(tr(lang, "Name"));
+            let field = ui
+                .add(egui::TextEdit::singleline(name).desired_width(320.0).char_limit(60))
+                .labelled_by(label.id);
+            // Enter in the field saves; the one that opened the window does not.
+            let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            if ui.memory(|m| m.focused()).is_none() {
+                field.request_focus();
+            }
+            ui.horizontal(|ui| {
+                done = ui
+                    .add_enabled(!name.trim().is_empty(), egui::Button::new(tr(lang, "Save")))
+                    .clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= entered && !name.trim().is_empty();
+        });
+        if done {
+            let name = self.naming_template.take().unwrap_or_default();
+            if let (Some(document), Some(dir)) = (&self.document, self.template_dir()) {
+                self.message = match document.template().and_then(|score| templates::save(&dir, &name, &score)) {
+                    Ok(()) => fill(lang, "Saved {path}", "path", name.trim()),
+                    Err(error) => error.to_string(),
+                };
+            }
+        } else if cancel || response.should_close() {
+            self.naming_template = None;
         }
     }
 
@@ -510,7 +1075,78 @@ impl Viewer {
         self.pages = std::iter::repeat_with(|| None).take(count).collect();
     }
 
+    /// The two ends of the run picked, when more than one note is.
+    pub fn range(&self) -> Option<(NoteRef, NoteRef)> {
+        Some((self.selected?, self.until.filter(|n| Some(*n) != self.selected)?))
+    }
+
+    fn copy(&mut self, ctx: &egui::Context) {
+        let (Some(note), Some((first, last)), Some(document)) = (self.selected, self.passage(), &self.document) else {
+            return;
+        };
+        // A run of whole measures is copied as measures: words and lines come with them.
+        let copied = match self.range().filter(|(a, b)| !document.whole_measures(*a, *b)) {
+            Some((a, b)) => document.copy_notes(a, b).map(Copied::Notes),
+            None => document.copy_measures(note.part, first, last).map(Copied::Measures),
+        };
+        match copied {
+            Ok(copied) => {
+                self.clip = Some(copied);
+                // The system reports a paste only when its clipboard holds text.
+                ctx.copy_text(tr(self.lang, "Measure").to_owned());
+            }
+            Err(error) => {
+                self.edited(Some(Err(error)));
+            }
+        }
+    }
+
+    fn paste(&mut self) {
+        let (Some(note), Some((first, _)), Some(copied)) = (self.selected, self.passage(), self.clip.clone()) else {
+            return;
+        };
+        // Notes go from the earlier end of what is selected.
+        let start = match (self.range(), &self.document) {
+            (Some((a, b)), Some(document)) => document.run(a, b).first().copied().unwrap_or(note),
+            _ => note,
+        };
+        let result = self.document.as_mut().map(|d| match &copied {
+            Copied::Measures(clip) => d.paste_measures(note.part, first, clip),
+            Copied::Notes(phrase) => d.paste_notes(start, phrase),
+        });
+        if self.edited(result) && matches!(copied, Copied::Notes(_)) {
+            self.select(Some(start));
+        }
+    }
+
+    /// Takes the next note or rest of the part into the run, or the one before.
+    fn extend_selection(&mut self, forward: bool) {
+        let (Some(document), Some(selected)) = (&self.document, self.selected) else {
+            return;
+        };
+        let mut end = self.until.unwrap_or(selected);
+        // The other notes of a chord add nothing: step on until the run changes.
+        let before = document.run(selected, end);
+        while let Some(next) = document
+            .neighbour(Some(end), forward)
+            .filter(|n| n.part == selected.part && *n != end)
+        {
+            end = next;
+            if document.run(selected, end) != before {
+                self.reveal = true;
+                self.until = Some(end);
+                self.typed = false;
+                break;
+            }
+        }
+    }
+
     fn change(&mut self, change: PitchChange) {
+        if let Some((a, b)) = self.range() {
+            let result = self.document.as_mut().map(|d| d.change_pitches(a, b, change));
+            self.edited(result);
+            return;
+        }
         let result = match (&mut self.document, self.selected) {
             (Some(document), Some(note)) => Some(document.change_pitch(note, change)),
             _ => None,
@@ -533,6 +1169,12 @@ impl Viewer {
                     .is_some_and(|n| self.document.as_ref().is_none_or(|d| d.name_of(n).is_none()))
                 {
                     self.selected = None;
+                }
+                if self
+                    .until
+                    .is_some_and(|n| self.selected.is_none() || self.document.as_ref().is_none_or(|d| d.name_of(n).is_none()))
+                {
+                    self.until = None;
                 }
                 true
             }
@@ -608,6 +1250,7 @@ impl Viewer {
     }
 
     fn write(&mut self, step: Step) {
+        self.until = None;
         if !self.advance() {
             return;
         }
@@ -635,19 +1278,19 @@ impl Viewer {
         }
     }
 
-    fn triplet(&mut self) {
+    fn tuplet(&mut self, actual: u32) {
         let Some(note) = self.selected else { return };
         let (length, empty) = self.length_at(note);
-        // Of an empty measure, the triplet takes one beat rather than all of it.
+        // Of an empty measure, the group takes one beat rather than all of it.
         if let (true, Some((value, dots)), Some(document)) = (empty, length, &mut self.document) {
             let result = document.set_length(note, value, dots);
             if !self.edited(Some(result)) {
                 return;
             }
         }
-        let result = self.document.as_mut().map(|d| d.triplet(note));
+        let result = self.document.as_mut().map(|d| d.tuplet(note, actual));
         if self.edited(result) {
-            // A note stays as the first of the three, so typing goes on to the second.
+            // A note stays as the first of the group, so typing goes on to the second.
             self.typed = self.document.as_ref().and_then(|d| d.name_of(note)).is_some_and(|n| !n.rest);
         }
     }
@@ -690,6 +1333,14 @@ impl Viewer {
     }
 
     fn delete(&mut self) {
+        if let Some((a, b)) = self.range() {
+            let start = self.document.as_ref().and_then(|d| d.run(a, b).first().copied());
+            let result = self.document.as_mut().map(|d| d.delete_notes(a, b));
+            if self.edited(result) {
+                self.select(start);
+            }
+            return;
+        }
         let result = match (&mut self.document, self.selected) {
             (Some(document), Some(note)) => Some(document.delete(note)),
             _ => None,
@@ -701,8 +1352,27 @@ impl Viewer {
     /// The selection moved by other means than typing.
     pub fn select(&mut self, note: Option<NoteRef>) {
         self.selected = note;
+        self.until = None;
         self.typed = false;
         self.pen = None;
+    }
+
+    /// The first and last of the measures picked.
+    pub fn passage(&self) -> Option<(usize, usize)> {
+        let here = self.selected?.measure;
+        let other = self.until.map_or(here, |n| n.measure);
+        Some((here.min(other), here.max(other)))
+    }
+
+    /// Selects what was clicked; with Shift, in the same part, the run reaches to it instead.
+    pub fn clicked(&mut self, note: NoteRef, shift: bool) {
+        match self.selected {
+            Some(selected) if shift && selected.part == note.part => {
+                self.until = Some(note);
+                self.typed = false;
+            }
+            _ => self.select(Some(note)),
+        }
     }
 
     fn history(&mut self, forward: bool) {
@@ -710,6 +1380,7 @@ impl Viewer {
         match if forward { document.redo() } else { document.undo() } {
             Ok(true) => {
                 self.typed = false;
+                self.until = None;
                 self.redraw();
             }
             Ok(false) => {}
@@ -762,6 +1433,7 @@ impl Viewer {
         match document.save(&path) {
             Ok(()) => {
                 self.message = fill(self.lang, "Saved {path}", "path", &path.display().to_string());
+                self.remember(&path);
                 self.path = Some(path);
                 true
             }
@@ -819,18 +1491,71 @@ impl Viewer {
         }
     }
 
-    fn export(&mut self) {
+    fn part_names(&self) -> Vec<String> {
+        self.document
+            .as_ref()
+            .map(|d| d.score().parts.iter().map(|p| p.name.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    fn export_part_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let names = self.part_names();
+        let Some(part) = &mut self.exporting_part else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("save a part")).show(ctx, |ui| {
+            ui.set_width(340.0);
+            ui.heading(tr(lang, "Save a part as PDF"));
+            part_choice(ui, lang, "saved part", &names, part, false);
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            let part = self.exporting_part.take().flatten();
+            self.export(part);
+        } else if cancel || response.should_close() {
+            self.exporting_part = None;
+        }
+    }
+
+    fn export(&mut self, part: Option<usize>) {
+        let names = self.part_names();
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
             return;
         };
-        let name = format!("{}.pdf", document.title);
+        let name = match part.and_then(|i| names.get(i)) {
+            Some(part) => format!("{} - {part}.pdf", document.title),
+            None => format!("{}.pdf", document.title),
+        };
         crate::tinta_report::idle();
         let Some(path) = rfd::FileDialog::new().add_filter("PDF", &["pdf"]).set_file_name(name).save_file() else {
             return;
         };
-        let written = document.pdf(fonts).and_then(|bytes| Ok(std::fs::write(&path, bytes)?));
+        let written = document.pdf(fonts, part).and_then(|bytes| Ok(std::fs::write(&path, bytes)?));
         self.message = match written {
             Ok(()) => fill(self.lang, "Saved {path}", "path", &path.display().to_string()),
+            Err(error) => error.to_string(),
+        };
+    }
+
+    fn export_all_parts(&mut self) {
+        let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
+            return;
+        };
+        crate::tinta_report::idle();
+        let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+            return;
+        };
+        self.message = match document.save_parts(fonts, &folder) {
+            Ok(saved) => fill(
+                self.lang,
+                "Saved {path}",
+                "path",
+                &format!("{} ({})", folder.display(), saved.len()),
+            ),
             Err(error) => error.to_string(),
         };
     }
@@ -845,15 +1570,16 @@ impl Viewer {
             printers,
             chosen,
             copies: 1,
+            part: None,
         });
     }
 
     /// Sends the job from a thread of its own: a driver can take long to answer.
-    fn send(&mut self, ctx: &egui::Context, printer: Option<String>, copies: u32) {
+    fn send(&mut self, ctx: &egui::Context, printer: Option<String>, copies: u32, part: Option<usize>) {
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
             return;
         };
-        let pdf = match document.pdf(fonts) {
+        let pdf = match document.pdf(fonts, part) {
             Ok(pdf) => pdf,
             Err(error) => {
                 self.message = error.to_string();
@@ -881,6 +1607,7 @@ impl Viewer {
 
     fn print_dialog(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
+        let names = self.part_names();
         let Some(dialog) = &mut self.printing else { return };
         let mut print = false;
         let mut close = false;
@@ -901,6 +1628,9 @@ impl Viewer {
                     })
                     .response
                     .labelled_by(label.id);
+                if names.len() > 1 {
+                    part_choice(ui, lang, "printed part", &names, &mut dialog.part, true);
+                }
                 let label = ui.label(tr(lang, "Copies"));
                 ui.add(egui::DragValue::new(&mut dialog.copies).range(1..=999))
                     .labelled_by(label.id);
@@ -913,9 +1643,9 @@ impl Viewer {
             });
         });
         if print {
-            let (printer, copies) = (dialog.chosen.clone(), dialog.copies);
+            let (printer, copies, part) = (dialog.chosen.clone(), dialog.copies, dialog.part);
             self.printing = None;
-            self.send(ctx, printer, copies);
+            self.send(ctx, printer, copies, part);
         } else if close || response.should_close() {
             self.printing = None;
         }
@@ -969,7 +1699,7 @@ impl Viewer {
                 }
             }
             ui.separator();
-            for (command, sign) in [("note.delete", "✕"), ("note.rest", "0")] {
+            for (command, sign) in [("note.delete", "×"), ("note.rest", "0")] {
                 let name = self.name_of_command(command);
                 let button = egui::Button::new(sign).min_size(egui::vec2(36.0, 32.0));
                 let enabled = self.selected.is_some();
@@ -1032,6 +1762,12 @@ impl Viewer {
             || self.shortcuts.is_some()
             || self.search.is_some()
             || self.new_score.is_some()
+            || self.info.is_some()
+            || self.transposing.is_some()
+            || self.exporting_part.is_some()
+            || self.naming_template.is_some()
+            || self.arrange.is_some()
+            || self.failed.is_some()
             || self.asking.is_some()
             || self.words.is_some()
             // An open list or menu takes the arrows.
@@ -1054,15 +1790,53 @@ impl Viewer {
         }
     }
 
+    /// What an empty window offers: the invitation, and the files last worked on.
+    fn start_screen(&mut self, ui: &mut egui::Ui) {
+        let recent = self.store.get().general.recent.clone();
+        let mut chosen = None;
+        ui.vertical_centered(|ui| {
+            ui.add_space((ui.available_height() / 3.0 - 40.0).max(0.0));
+            ui.label(tr(self.lang, "Create a new score, open a MusicXML file, or drop one here."));
+            if !recent.is_empty() {
+                ui.add_space(20.0);
+                ui.strong(tr(self.lang, "Recent files"));
+                for path in &recent {
+                    let name = Path::new(path)
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.clone());
+                    if ui.link(name).on_hover_text(path).clicked() {
+                        chosen = Some(PathBuf::from(path));
+                    }
+                }
+            }
+        });
+        if let Some(path) = chosen {
+            self.open(path);
+        }
+    }
+
     fn sheets(&mut self, ui: &mut egui::Ui) {
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
-            ui.centered_and_justified(|ui| ui.label(tr(self.lang, "Create a new score, open a MusicXML file, or drop one here.")));
+            self.start_screen(ui);
             return;
         };
         let (width, height) = document.page_size();
         let size = egui::vec2(width, height) * self.zoom;
         let scale = self.zoom * ui.pixels_per_point();
         let chosen = self.selected.and_then(|note| document.place_of(note));
+        // The other notes of a run are marked too.
+        let run: Vec<(usize, f32, f32)> = self
+            .range()
+            .map(|(a, b)| {
+                document
+                    .run(a, b)
+                    .into_iter()
+                    .filter(|n| Some(*n) != self.selected)
+                    .filter_map(|n| document.place_of(n))
+                    .collect()
+            })
+            .unwrap_or_default();
         let reveal = std::mem::take(&mut self.reveal);
         let ghost = self.ghost();
         let next = self.next_length();
@@ -1071,6 +1845,7 @@ impl Viewer {
         let unit = document.unit() * self.zoom;
         let strip = document.is_strip();
         let mut clicked = None;
+        let mut dropped = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let layout = if strip {
                 egui::Layout::left_to_right(egui::Align::Min)
@@ -1085,7 +1860,41 @@ impl Viewer {
                 // The pieces of one line touch.
                 ui.spacing_mut().item_spacing.x = 0.0;
                 for (index, drawn) in self.pages.iter_mut().enumerate() {
-                    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    let note_under = |at: egui::Pos2| {
+                        let at = (at - rect.min) / self.zoom;
+                        document.note_at(index, at.x, at.y)
+                    };
+                    // Only a note can be dragged; elsewhere a drag scrolls the pages.
+                    let held = self.drag.is_some()
+                        || ui
+                            .input(|i| i.pointer.press_origin().or_else(|| i.pointer.hover_pos()))
+                            .filter(|at| rect.contains(*at))
+                            .and_then(note_under)
+                            .and_then(|n| document.name_of(n))
+                            .is_some_and(|n| !n.rest);
+                    let sense = if held {
+                        egui::Sense::click_and_drag()
+                    } else {
+                        egui::Sense::click()
+                    };
+                    let response = ui.interact(rect, ui.scope_id().with(("sheet", index)), sense);
+                    if response.drag_started()
+                        && let Some(from) = ui.input(|i| i.pointer.press_origin())
+                        && let Some(note) = note_under(from).filter(|n| document.name_of(*n).is_some_and(|n| !n.rest))
+                    {
+                        self.drag = Some(Drag { note, from, steps: 0 });
+                    }
+                    if let Some(drag) = &mut self.drag {
+                        if response.dragged()
+                            && let Some(now) = response.interact_pointer_pos()
+                        {
+                            drag.steps = steps_of(drag.from.y - now.y, unit);
+                        }
+                        if response.drag_stopped() {
+                            dropped = self.drag.take().map(|d| (d.note, d.steps));
+                        }
+                    }
                     if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked()) {
                         let at = (at - rect.min) / self.zoom;
                         clicked = Some(document.note_at(index, at.x, at.y));
@@ -1121,6 +1930,23 @@ impl Viewer {
                         ui.painter()
                             .rect_stroke(mark, 3.0, egui::Stroke::new(2.0, colour), egui::StrokeKind::Outside);
                     }
+                    // Where the held note would land.
+                    if let Some(drag) = self.drag.as_ref().filter(|d| d.steps != 0)
+                        && let Some((_, x, y)) = document.place_of(drag.note).filter(|p| p.0 == index)
+                    {
+                        let landing = rect.min + egui::vec2(x, y) * self.zoom - egui::vec2(0.0, f32::from(drag.steps) * unit / 2.0);
+                        let length = document
+                            .name_of(drag.note)
+                            .and_then(|n| n.length)
+                            .map_or(NoteValue::Quarter, |l| l.0);
+                        draw_ghost(ui.painter(), landing, unit, colour, length);
+                    }
+                    for (_, x, y) in run.iter().filter(|n| n.0 == index) {
+                        let mark =
+                            egui::Rect::from_center_size(rect.min + egui::vec2(*x, *y) * self.zoom, egui::vec2(12.0, 10.0) * self.zoom);
+                        ui.painter()
+                            .rect_stroke(mark, 3.0, egui::Stroke::new(2.0, colour), egui::StrokeKind::Outside);
+                    }
                     if let Some((_, x, y)) = ghost.filter(|g| g.0 == index) {
                         draw_ghost(ui.painter(), rect.min + egui::vec2(x, y) * self.zoom, unit, colour, next);
                     }
@@ -1130,8 +1956,21 @@ impl Viewer {
                 }
             });
         });
+        if let Some((note, steps)) = dropped.filter(|d| d.1 != 0) {
+            // A note of the run takes the whole run with it.
+            let in_run = self
+                .range()
+                .is_some_and(|(a, b)| self.document.as_ref().is_some_and(|d| d.run(a, b).contains(&note)));
+            if !in_run {
+                self.select(Some(note));
+            }
+            self.change(PitchChange::Step(steps));
+        }
         if let Some(note) = clicked {
-            self.select(note);
+            match note {
+                Some(note) => self.clicked(note, ui.input(|input| input.modifiers.shift)),
+                None => self.select(None),
+            }
         }
     }
 
@@ -1148,6 +1987,14 @@ impl Viewer {
             let text = tr(lang, "Click a note or a rest to write there.");
             return (tr(lang, "Nothing selected").to_owned(), text.to_owned());
         };
+        if let (Some((a, b)), Some(document)) = (self.range(), self.document.as_ref()) {
+            let count = document.run(a, b).len();
+            let heading = fill(lang, "Selected: {count}", "count", &count.to_string());
+            return (
+                heading,
+                tr(lang, "Pitch keys, marks, Delete and copying work on all of them.").to_owned(),
+            );
+        }
         let place = |heading: String| {
             if name.part.is_empty() {
                 heading
@@ -1238,10 +2085,21 @@ impl eframe::App for Viewer {
         }
         self.feedback.show(ui.ctx(), code);
         self.print_dialog(ui.ctx());
+        self.info_dialog(ui.ctx());
+        self.page_dialog(ui.ctx());
+        self.transpose_dialog(ui.ctx());
+        self.export_part_dialog(ui.ctx());
+        self.check_window(ui.ctx());
+        self.whats_new(ui.ctx());
+        self.name_template_dialog(ui.ctx());
+        self.arrange_window(ui.ctx());
+        self.failure_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
         self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
         self.unsaved_dialog(ui.ctx());
+        self.recovery_dialog(ui.ctx());
+        self.keep_copy(ui.ctx());
         egui::Panel::bottom("footer").show(ui, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 self.zoom_slider(ui);
@@ -1305,6 +2163,11 @@ impl eframe::App for Viewer {
     }
 
     fn on_exit(&mut self) {
+        // Closed with the person's say: nothing is left to restore. Ended from outside with
+        // unsaved work, the copy stays.
+        if self.closing || !self.document.as_ref().is_some_and(Document::is_modified) {
+            self.keeper.clear();
+        }
         if let Err(error) = self.store.flush() {
             log::warn!("settings were not saved: {error}");
         }

@@ -104,6 +104,11 @@
         <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Tinta Partitura" Value="Software\Tinta Office\Tinta Partitura\Capabilities" Type="string" />
       </Component>
 
+      <!-- The command line, which AI assistants connect through (docs/mcp.md). -->
+      <Component Id="TintaPartituraCli" Guid="7D0B6F2E-3C51-4E0B-9B1A-5E8C2F4A9D13">
+        <File Id="TintaPartituraCliExe" Source="$(var.BinDir)\tintapartitura-cli.exe" KeyPath="yes" />
+      </Component>
+
       <!-- Plain (not advertised) shortcuts, each with an HKLM key path so uninstall removes it. -->
       <Component Id="TintaPartituraStartMenuShortcut" Directory="ProgramMenuFolder" Guid="B137DB27-69EE-4C51-ADBC-3B925F9FAC20">
         <Shortcut Id="StartMenuShortcut" Name="Tinta Partitura" Description="Music notation"
@@ -127,6 +132,9 @@
       </Component>
       <Component Id="TintaPartituraNotice">
         <File Id="TintaPartituraNoticeFile" Source="$(var.BinDir)\NOTICE" KeyPath="yes" />
+      </Component>
+      <Component Id="TintaPartituraThirdPartyLicenses">
+        <File Id="TintaPartituraThirdPartyLicensesFile" Source="$(var.BinDir)\THIRD-PARTY-LICENSES.txt" KeyPath="yes" />
       </Component>
       <Component Id="TintaPartituraBravuraLicense">
         <File Id="TintaPartituraBravuraLicenseFile" Source="$(var.BinDir)\Bravura-OFL.txt" KeyPath="yes" />
