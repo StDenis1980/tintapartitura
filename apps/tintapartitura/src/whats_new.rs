@@ -7,10 +7,19 @@ use crate::window::Viewer;
 use tintapartitura::text::tr;
 
 /// The version this list describes; a later one is shown by itself once again.
-pub const RELEASE: &str = "test30";
+pub const RELEASE: &str = "test31";
 
 /// Each change: a short title and a sentence.
 const NEWS: &[(&str, &str)] = &[
+    (
+        "Press R to repeat",
+        "The note, chord or selection is written once more, right after itself.",
+    ),
+    (
+        "Double-click to write",
+        "Click twice on a staff, over or under a rest or a note, to put a note at that height.",
+    ),
+    ("Chords by interval", "Alt with a number from 2 to 8 adds the note that far above."),
     (
         "Turns and mordents",
         "Put them on a note from its properties; marks on one note no longer run into each other.",

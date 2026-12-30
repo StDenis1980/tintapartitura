@@ -1,3 +1,4 @@
+use craft_notation::NoteRef;
 use tintapartitura::{Document, Fonts};
 
 const SCORE: &str = r#"<score-partwise><part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
@@ -372,4 +373,27 @@ fn a_kept_template_starts_a_new_piece_and_can_be_deleted() {
     tintapartitura::templates::remove(&dir, &names[0]).unwrap();
     assert!(tintapartitura::templates::list(&dir).is_empty());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_note_is_put_where_pointed_and_repeated_and_stacked() {
+    let xml = r#"<score-partwise><part-list><score-part id="P1"><part-name>A</part-name></score-part></part-list><part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><note><rest/><duration>1</duration><voice>1</voice><type>quarter</type></note><note><rest/><duration>3</duration><voice>1</voice></note></measure></part></score-partwise>"#;
+    let mut document = Document::from_bytes(xml.as_bytes().to_vec(), "t".into()).unwrap();
+    let at = |measure, note| NoteRef { part: 0, measure, note };
+    // Pointing at a rest's column finds it, well above its head too.
+    let (page, x, y) = document.place_of(at(0, 0)).unwrap();
+    let space = document.unit();
+    assert_eq!(document.column_at(page, x, y - 3.0 * space), Some(at(0, 0)));
+
+    // Two spaces over the middle line in the treble clef is the F an octave and a half step up.
+    let added = document.write_at_height(at(0, 0), 2.0 * space).unwrap();
+    assert_eq!(document.name_of(added).unwrap().pitch, "F5");
+    // Writing and placing are one thing to take back.
+    assert!(document.undo().unwrap() && !document.can_undo());
+    assert!(document.redo().unwrap());
+
+    let above = document.add_interval(added, 3).unwrap();
+    assert_eq!(document.name_of(above).unwrap().pitch, "A5");
+    let (copy, _) = document.repeat_notes(added, added).unwrap();
+    assert_eq!(document.name_of(copy).unwrap().pitch, "F5");
 }

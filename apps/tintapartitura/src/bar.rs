@@ -61,6 +61,7 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("edit.redo", None, Some("Redo")),
             Item("edit.copy", None, Some("Copy")),
             Item("edit.paste", None, Some("Paste")),
+            Item("note.repeat", None, Some("Repeat")),
             DIVIDER,
             Item("note.length_1", Some('\u{E1D2}'), None),
             Item("note.length_2", Some('\u{E1D3}'), None),
@@ -226,6 +227,9 @@ impl Viewer {
             "file.print" => open.is_some() && self.sent.is_none(),
             "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.line_8va" | "note.line_8vb"
             | "note.pedal_line" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "note.interval_2" | "note.interval_3" | "note.interval_4" | "note.interval_5" | "note.interval_6" | "note.interval_7"
+            | "note.interval_8" => note.is_some_and(|n| !n.rest),
+            "note.repeat" => note.is_some(),
             "measure.insert" | "measure.delete" => note.is_some(),
             // A rest can be held, but takes no other mark.
             "note.mark_fermata"
