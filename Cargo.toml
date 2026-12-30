@@ -11,14 +11,14 @@ repository = "https://github.com/StDenis1980/tintapartitura"
 
 # craft-libs fork until the two crates are merged upstream; all at one rev.
 [workspace.dependencies]
-craft-notation = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f" }
-craft-engrave = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f", features = ["pdf"] }
-craft-mcp-server = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f" }
-craft-i18n = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f" }
-craft-i18n-build = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f" }
-craft-keymap = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f", features = ["egui"] }
-craft-settings = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f" }
-craft-print = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f" }
+craft-notation = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
+craft-engrave = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6", features = ["pdf"] }
+craft-mcp-server = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
+craft-i18n = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
+craft-i18n-build = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
+craft-keymap = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6", features = ["egui"] }
+craft-settings = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
+craft-print = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
 eframe = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
 getrandom = "0.4"
 log = "0.4"
@@ -43,7 +43,7 @@ egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9
 egui_glow = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
 eframe = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
 winit = { git = "https://github.com/storytold/winit.git", rev = "3fd7ae64762f82a73b78bd24f453f82c4291067d" }
-krilla = { git = "https://github.com/StDenis1980/craft-libs", rev = "2090d27001761fc723c8e1dbf88a264319011d6f" }
+krilla = { git = "https://github.com/StDenis1980/craft-libs", rev = "f8783bd33a1996700b8d589805bfabf9c060fdb6" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
