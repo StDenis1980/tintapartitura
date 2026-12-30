@@ -4,7 +4,7 @@ Planning notes for Tinta Partitura. The progress log is in the release notes; th
 
 ## After Preview 6: automation for musicians
 
-Source: the automation brief of 30 December 2026 (fifteen tasks, А1–А15). Nothing here is in Preview 6 (5 January 2027). Work starts from 6 January, after [PR #27](https://github.com/StDenis1980/tintapartitura/pull/27) is merged, and aims to finish P1 and P2 before the beta on 25 February 2027. P3 follows the beta. The separate task of changing the time signature is tracked on its own.
+Source: the automation brief of 30 December 2026 (fifteen tasks, А1–А15). Nothing here is in Preview 6 (5 January 2027). Work starts from 6 January, after [PR #27](https://github.com/StDenis1980/tintapartitura/pull/27) is merged, and aims to finish P1 and the first part of P2 before the beta on 25 February 2027. New features stop on 14 February; from then on only fixes and testing, so the beta can be checked. Tasks that do not fit by 14 February move after the beta (А10 and А11, and all of P3). The separate task of changing the time signature is tracked on its own.
 
 Every task: a command in the window and Ctrl+K (`COMMANDS` in `apps/tintapartitura/src/settings.rs`), the same result in the CLI and in MCP (only inside the allowed folders), a preview that changes nothing, one change = one Undo, no partial change after an error, new copies saved to new files, README, `--help` and `docs/mcp.md` updated. Tests use our own synthetic scores; never commit someone else's score.
 
@@ -19,14 +19,14 @@ Every task: a command in the window and Ctrl+K (`COMMANDS` in `apps/tintapartitu
 | А7 | Merge and split voices with different rhythms | P2 | 2–9 Feb | tintaoffice-web#178 |
 | А8 | Unfold repeats and volta endings | P2 | 5–11 Feb | tintaoffice-web#179 |
 | А9 | Batch export of parts to PDF, MusicXML, MIDI (needs А2) | P2 | 9–13 Feb | tintaoffice-web#180 |
-| А10 | Chord detection, simple accompaniment from chords | P2 | 11–18 Feb | tintaoffice-web#181 |
-| А11 | Merge several files into one score | P2 | 16–23 Feb | tintaoffice-web#182 |
+| А10 | Chord detection, simple accompaniment from chords | P2 | after beta | tintaoffice-web#181 |
+| А11 | Merge several files into one score | P2 | after beta | tintaoffice-web#182 |
 | А12 | Simplify a part for a student | P3 | after beta | tintaoffice-web#183 |
 | А13 | Piano reduction of a four-part choir (needs А7) | P3 | after beta | tintaoffice-web#184 |
 | А14 | Compare two versions of a score | P3 | after beta | tintaoffice-web#185 |
 | А15 | Recognise notes from scans and photos (prototype, research first) | P3 | after beta | tintaoffice-web#186 |
 
-Dates are an estimate for one working thread; if P2 slips, the tail of P2 moves after the beta.
+Dates are an estimate for one working thread. If А6–А9 slip past 14 February, the slipped tasks move after the beta too.
 
 ### Acceptance criteria
 
