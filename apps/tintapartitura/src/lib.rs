@@ -174,6 +174,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::CannotAdd => "a measure cannot be added to this score",
         EditError::NotEmpty => "only an empty last measure can be removed",
         EditError::NothingToTie => "a tie needs the same note or a rest right after this one",
+        EditError::NothingToBeam => "only two eighths or shorter notes can share a beam",
         EditError::NoTriplet => "a triplet cannot be made of this note",
         EditError::TripletInUse => "a triplet with notes after its first one stays",
         EditError::UnknownChord => "that is not a chord symbol this program knows",
@@ -968,6 +969,33 @@ impl Document {
         let far = |head: &&craft_engrave::Head| (head.x - x).powi(2) + (head.y - y).powi(2);
         let nearest = heads.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
         (far(&nearest) <= 1.5).then_some(nearest.note)
+    }
+
+    /// Turns the note's stem the other way, with those beamed to it.
+    pub fn flip_stem(&mut self, note: NoteRef) -> Result<(), Error> {
+        let up = self.stem_up(note).ok_or(craft_notation::EditError::Rest)?;
+        self.editor.set_stem(note, !up)?;
+        self.laid_out_again()
+    }
+
+    /// Which way the stem of this note is drawn now.
+    pub fn stem_up(&self, note: NoteRef) -> Option<bool> {
+        let shown = match &self.strip {
+            Some((_, line)) => std::slice::from_ref(line),
+            None => &self.pages,
+        };
+        shown.iter().flat_map(|p| &p.heads).find(|h| h.note == note).map(|h| h.stem_up)
+    }
+
+    pub fn set_stem(&mut self, note: NoteRef, up: bool) -> Result<(), Error> {
+        self.editor.set_stem(note, up)?;
+        self.laid_out_again()
+    }
+
+    /// Joins the note's beam to the chord before it, or parts it there.
+    pub fn toggle_beam(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.toggle_beam(note)?;
+        self.laid_out_again()
     }
 
     /// The page a note is on and the middle of its head there.

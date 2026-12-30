@@ -237,6 +237,17 @@ impl Partitura {
         Ok(answer)
     }
 
+    fn set_stem(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let up = args.get("up").and_then(Value::as_bool).ok_or("`up` is true or false")?;
+        Ok(self.edit(at, |d| d.set_stem(at, up))?.1)
+    }
+
+    fn toggle_beam(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        Ok(self.edit(at, |d| d.toggle_beam(at))?.1)
+    }
+
     fn add_interval(&mut self, args: &Value) -> Result<Value, String> {
         let at = note_at(args)?;
         let interval = args.get("interval").and_then(Value::as_u64).filter(|n| (2..=8).contains(n));
@@ -1061,6 +1072,20 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "set_stem",
+                "Turn a stem",
+                "Points the stem of this note, and of those beamed to it, up (`up` true) or down.",
+                object(note_props(json!({"up": {"type": "boolean"}})), &["part", "measure", "note", "up"]),
+                Effect::Edits,
+            ),
+            tool(
+                "toggle_beam",
+                "Join or part a beam",
+                "Joins the beam of this note to the chord before it in its voice, or parts it there. Both must be eighths or shorter.",
+                object(note_props(json!({})), &["part", "measure", "note"]),
+                Effect::Edits,
+            ),
+            tool(
                 "add_interval",
                 "Add a note above",
                 "Adds to the chord of this note the note an interval above its highest one, as the key has it, and says where it is (`added`). 2 is a second, 8 an octave.",
@@ -1551,6 +1576,8 @@ impl Tools for Partitura {
             "add_to_chord" => self.add_to_chord(args),
             "tie" => self.tie(args),
             "add_interval" => self.add_interval(args),
+            "set_stem" => self.set_stem(args),
+            "toggle_beam" => self.toggle_beam(args),
             "repeat_notes" => self.repeat_notes(args),
             "write_rest" => self.write_rest(args),
             "set_length" => self.set_length(args),

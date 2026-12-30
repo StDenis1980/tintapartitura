@@ -12,6 +12,10 @@ pub const RELEASE: &str = "test31";
 /// Each change: a short title and a sentence.
 const NEWS: &[(&str, &str)] = &[
     (
+        "Stems and beams",
+        "Alt+X turns a stem; Alt+B joins a beam to the note before, or parts it.",
+    ),
+    (
         "Press R to repeat",
         "The note, chord or selection is written once more, right after itself.",
     ),

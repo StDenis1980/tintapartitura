@@ -143,7 +143,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 142] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 144] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("file.open", "Open…", Some("Cmd+O")),
     ("file.save", "Save", Some("Cmd+S")),
@@ -245,6 +245,8 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 142] = [
     ("note.sextuplet", "Sextuplet", Some("Cmd+6")),
     ("note.grace", "Grace note", Some("Cmd+G")),
     ("note.second_voice", "Second voice", Some("Cmd+2")),
+    ("note.flip_stem", "Turn the stem", Some("Alt+X")),
+    ("note.beam", "Beam to the note before", Some("Alt+B")),
     ("note.spread_chords", "Spread chords over instruments…", None),
     ("note.combine_parts", "Combine instruments into chords…", None),
     ("note.length_1", "Whole note", Some("1")),

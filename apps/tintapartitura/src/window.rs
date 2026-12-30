@@ -472,6 +472,16 @@ impl Viewer {
             "note.triplet" => self.tuplet(3),
             "note.quintuplet" => self.tuplet(5),
             "note.sextuplet" => self.tuplet(6),
+            "note.flip_stem" | "note.beam" => {
+                if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
+                    let done = if command == "note.beam" {
+                        document.toggle_beam(note)
+                    } else {
+                        document.flip_stem(note)
+                    };
+                    self.edited(Some(done));
+                }
+            }
             "note.grace" | "note.second_voice" => {
                 if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
                     let done = if command == "note.grace" {

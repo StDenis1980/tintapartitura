@@ -84,6 +84,8 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.sextuplet", None, Some("Sextuplet")),
             Item("note.grace", None, Some("Grace note")),
             Item("note.second_voice", None, Some("Second voice")),
+            Item("note.flip_stem", None, Some("Turn the stem")),
+            Item("note.beam", None, Some("Beam")),
             Item("note.delete", None, Some("Delete note")),
             DIVIDER,
             Item("note.spread_chords", None, Some("Spread chords…")),
@@ -226,7 +228,9 @@ impl Viewer {
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
             "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.line_8va" | "note.line_8vb"
-            | "note.pedal_line" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
+            | "note.pedal_line" | "note.flip_stem" | "note.beam" | "note.delete" | "note.sharpen" | "note.flatten" => {
+                note.is_some_and(|n| !n.rest)
+            }
             "note.interval_2" | "note.interval_3" | "note.interval_4" | "note.interval_5" | "note.interval_6" | "note.interval_7"
             | "note.interval_8" => note.is_some_and(|n| !n.rest),
             "note.repeat" => note.is_some(),
