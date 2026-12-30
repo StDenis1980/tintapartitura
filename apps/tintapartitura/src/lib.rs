@@ -13,8 +13,8 @@ use craft_notation::{
 };
 use resvg::{tiny_skia, usvg};
 
-pub mod recovery;
 mod meter;
+pub mod recovery;
 pub mod settings;
 pub mod templates;
 pub mod text;

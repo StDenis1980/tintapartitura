@@ -15,6 +15,7 @@ mod apple_events;
 mod arrange_window;
 mod bar;
 mod check_window;
+mod meter_dialog;
 mod new_score;
 mod panels;
 mod shortcuts;
