@@ -4,17 +4,17 @@ Planning notes for Tinta Partitura. The progress log is in the release notes; th
 
 ## After Preview 6: automation for musicians
 
-Source: the automation brief of 30 December 2026 (fifteen tasks, А1–А15). Nothing here is in Preview 6 (5 January 2027). Work starts from 6 January, after [PR #27](https://github.com/StDenis1980/tintapartitura/pull/27) is merged, and aims to finish P1 and the first part of P2 before the beta on 25 February 2027. New features stop on 14 February; from then on only fixes and testing, so the beta can be checked. Tasks that do not fit by 14 February move after the beta (А10 and А11, and all of P3). The separate task of changing the time signature is tracked on its own.
+Source: the automation brief of 30 December 2026 (fifteen tasks, А1–А15). Nothing here is in Preview 6 (5 January 2027). Work on А1, А2 and А5 was started on 30–31 December as draft pull requests that are merged only after Preview 6 is published (in the order А1, А2, А5, then А3 and А4); the rest starts from 6 January. The plan aims to finish P1 and the first part of P2 before the beta on 25 February 2027. New features stop on 14 February; from then on only fixes and testing, so the beta can be checked. Tasks that do not fit by 14 February move after the beta (А10 and А11, and all of P3). The separate task of changing the time signature is tracked on its own.
 
 Every task: a command in the window and Ctrl+K (`COMMANDS` in `apps/tintapartitura/src/settings.rs`), the same result in the CLI and in MCP (only inside the allowed folders), a preview that changes nothing, one change = one Undo, no partial change after an error, new copies saved to new files, README, `--help` and `docs/mcp.md` updated. Tests use our own synthetic scores; never commit someone else's score.
 
 | Task | What | Priority | Planned | Board issue |
 |---|---|---|---|---|
-| А1 | Transpose into a chosen key, out-of-range warnings | P1 | 6–10 Jan | tintaoffice-web#172 |
+| А1 | Transpose into a chosen key, out-of-range warnings | P1 | started 31 Dec as drafts, merged after Preview 6 | tintaoffice-web#172 |
 | А2 | Editable single part, page turns on rests | P1 | 8–14 Jan | tintaoffice-web#173 |
-| А3 | Redundant accidentals, awkward chords | P1 | 12–16 Jan | tintaoffice-web#174 |
-| А4 | Bars per system, fewer overlaps | P1 | 14–20 Jan | tintaoffice-web#175 |
-| А5 | Distribute pasted lyrics over notes | P1 | 19–26 Jan | tintaoffice-web#176 |
+| А5 | Distribute pasted lyrics over notes (moved up: musicians notice it at once) | P1 | 12–18 Jan | tintaoffice-web#176 |
+| А3 | Redundant accidentals, awkward chords | P1 | 18–22 Jan | tintaoffice-web#174 |
+| А4 | Bars per system, fewer overlaps | P1 | 20–26 Jan | tintaoffice-web#175 |
 | А6 | Small cue staff above an accompaniment | P2 | 26 Jan–2 Feb | tintaoffice-web#177 |
 | А7 | Merge and split voices with different rhythms | P2 | 2–9 Feb | tintaoffice-web#178 |
 | А8 | Unfold repeats and volta endings | P2 | 5–11 Feb | tintaoffice-web#179 |
