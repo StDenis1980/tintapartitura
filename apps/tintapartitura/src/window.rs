@@ -448,6 +448,14 @@ impl Viewer {
             "note.chord_a" => self.add_to_chord(Step::A),
             "note.chord_b" => self.add_to_chord(Step::B),
             "note.tie" => self.tie(),
+            "note.repeat" => self.repeat(),
+            "note.interval_2" => self.add_interval(2),
+            "note.interval_3" => self.add_interval(3),
+            "note.interval_4" => self.add_interval(4),
+            "note.interval_5" => self.add_interval(5),
+            "note.interval_6" => self.add_interval(6),
+            "note.interval_7" => self.add_interval(7),
+            "note.interval_8" => self.add_interval(8),
             "note.text" => self.type_words(ctx, Kind::Text),
             "note.tempo" => self.type_words(ctx, Kind::Tempo),
             "measure.rehearsal" => self.type_words(ctx, Kind::Rehearsal),
@@ -464,6 +472,16 @@ impl Viewer {
             "note.triplet" => self.tuplet(3),
             "note.quintuplet" => self.tuplet(5),
             "note.sextuplet" => self.tuplet(6),
+            "note.flip_stem" | "note.beam" => {
+                if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
+                    let done = if command == "note.beam" {
+                        document.toggle_beam(note)
+                    } else {
+                        document.flip_stem(note)
+                    };
+                    self.edited(Some(done));
+                }
+            }
             "note.grace" | "note.second_voice" => {
                 if let (Some(note), Some(document)) = (self.selected, &mut self.document) {
                     let done = if command == "note.grace" {
@@ -1305,6 +1323,33 @@ impl Viewer {
         self.moved_to(result);
     }
 
+    /// The note, chord or run selected, written again after itself; the copy is selected, so
+    /// that the key can be pressed again.
+    fn repeat(&mut self) {
+        let Some(note) = self.selected else { return };
+        let (a, b) = self.range().unwrap_or((note, note));
+        let Some(result) = self.document.as_mut().map(|d| d.repeat_notes(a, b)) else {
+            return;
+        };
+        match result {
+            Ok((start, end)) => {
+                self.edited(Some(Ok(())));
+                self.reveal = true;
+                self.select(Some(start));
+                self.until = (end != start).then_some(end);
+            }
+            Err(error) => {
+                self.edited(Some(Err(error)));
+            }
+        }
+    }
+
+    fn add_interval(&mut self, interval: u8) {
+        let Some(note) = self.selected else { return };
+        let result = self.document.as_mut().map(|d| d.add_interval(note, interval));
+        self.moved_to(result);
+    }
+
     fn tie(&mut self) {
         let (Some(document), Some(note)) = (&mut self.document, self.selected) else {
             return;
@@ -1846,6 +1891,7 @@ impl Viewer {
         let strip = document.is_strip();
         let mut clicked = None;
         let mut dropped = None;
+        let mut pointed = None;
         egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
             let layout = if strip {
                 egui::Layout::left_to_right(egui::Align::Min)
@@ -1898,6 +1944,14 @@ impl Viewer {
                     if let Some(at) = response.interact_pointer_pos().filter(|_| response.clicked()) {
                         let at = (at - rect.min) / self.zoom;
                         clicked = Some(document.note_at(index, at.x, at.y));
+                        // A second click beside the notes writes one at that height.
+                        if response.double_clicked()
+                            && clicked == Some(None)
+                            && let Some(note) = document.column_at(index, at.x, at.y)
+                            && let Some((_, _, y)) = document.place_of(note)
+                        {
+                            pointed = Some((note, y - at.y));
+                        }
                     }
                     let mark = chosen.filter(|c| c.0 == index).map(|(_, x, y)| {
                         egui::Rect::from_center_size(rect.min + egui::vec2(x, y) * self.zoom, egui::vec2(12.0, 10.0) * self.zoom)
@@ -1966,7 +2020,11 @@ impl Viewer {
             }
             self.change(PitchChange::Step(steps));
         }
-        if let Some(note) = clicked {
+        if let Some((note, height)) = pointed {
+            let result = self.document.as_mut().map(|d| d.write_at_height(note, height));
+            self.select(Some(note));
+            self.moved_to(result);
+        } else if let Some(note) = clicked {
             match note {
                 Some(note) => self.clicked(note, ui.input(|input| input.modifiers.shift)),
                 None => self.select(None),
