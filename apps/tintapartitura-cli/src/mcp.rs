@@ -1433,7 +1433,7 @@ impl Tools for Partitura {
             tool(
                 "set_meter",
                 "Change the meter",
-                "Changes the meter from a measure up to the next change of meter; only measures without notes can take it.",
+                "Changes the meter from a measure up to the next change of meter; notes are counted again into the new measures and tied over the bar lines.",
                 object(
                     json!({
                         "measure": {"type": "integer", "minimum": 1},
