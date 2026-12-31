@@ -49,6 +49,7 @@ comes with the window's control channel.
 | `transpose` | The whole score, one `part`, or whole measures (`first`, `last`), by `semitones` or into a `key` (`Bb`, `F# minor`; `direction` up, down or nearest), keys and chord symbols too. Returns `warnings`: notes outside the instrument's range (`ranges` as in `check_score`) and ties that lose their other end. `dry_run` only lists them |
 | `save_part_score` | One `part` as a MusicXML file of its own, new file only, with the tempo and rehearsal marks of the score and without its breaks; `page_turns` adds page breaks so right-hand pages end on a rest. The open score is not changed |
 | `page_turns` | Where the player of a `part` can turn the page: the measure each right-hand page should end before (`pagesWithoutARest` where none was found); `apply` writes the breaks in a score of one part as one undoable change |
+| `distribute_lyrics` | Cuts pasted song words into syllables (uk, ru, es; typed hyphens win; `_` holds a note) and lays one under each note of the voice from a note on, skipping rests and tied ends; `verse` 1–9, `replace`, `preview`. Lists placed and left-over syllables. One undo. |
 | `set_score_info` | The title and the composer |
 | `copy_measures` | Puts the music of other measures in place of these |
 | `toggle_line` | Puts or takes an 8va, 8vb or pedal line, to the end of a measure |

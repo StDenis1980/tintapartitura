@@ -12,7 +12,7 @@ use craft_notation::{
     ChangeKind, Clip, DirectionKind, EditError, Editor, Finding, Instrument, LineKind, NoteRef, NoteValue, Phrase, Pitch, PitchChange,
     Step, usual_range,
 };
-pub use craft_notation::{Move, Transposition, Way};
+pub use craft_notation::{Language, LyricsPlan, Move, Transposition, Way};
 use resvg::{tiny_skia, usvg};
 
 pub mod keys;
@@ -171,6 +171,8 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::Tablature => "a tablature note would no longer match its string and fret",
         EditError::OutOfRange => "the note cannot go further that way",
         EditError::Rest => "there is a rest here, not a note",
+        EditError::NoWords => "there are no words to put under the notes",
+        EditError::LyricsInTheWay => "some of the notes already have words in this verse",
         EditError::FixedLength => "the length of a grace note or a tuplet note cannot be changed yet",
         EditError::NoRoom => "there is no room: only rests of the same voice can be taken, within the measure",
         EditError::Unwritable => "this length cannot be written here",
@@ -439,6 +441,25 @@ impl Document {
     pub fn set_lyric(&mut self, note: NoteRef, text: &str) -> Result<(), Error> {
         self.editor.set_lyric(note, text)?;
         self.laid_out_again()
+    }
+
+    /// What [`Document::distribute_lyrics`] would do.
+    pub fn plan_lyrics(&self, from: NoteRef, text: &str, language: Language, verse: u8) -> Result<LyricsPlan, Error> {
+        Ok(self.editor.plan_lyrics(from, text, language, verse)?)
+    }
+
+    /// See [`Editor::distribute_lyrics`].
+    pub fn distribute_lyrics(
+        &mut self,
+        from: NoteRef,
+        text: &str,
+        language: Language,
+        verse: u8,
+        replace: bool,
+    ) -> Result<LyricsPlan, Error> {
+        let plan = self.editor.distribute_lyrics(from, text, language, verse, replace)?;
+        self.laid_out_again()?;
+        Ok(plan)
     }
 
     /// See [`Editor::set_chord_symbol`].

@@ -96,6 +96,7 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.text", None, Some("Text")),
             Item("note.tempo", None, Some("Tempo")),
             Item("note.lyric", None, Some("Lyrics")),
+            Item("note.lay_lyrics", None, Some("Lay out song words…")),
             Item("note.chord_symbol", None, Some("Chord symbol")),
             DIVIDER,
             Item("note.mark_staccato", None, Some("Staccato")),
@@ -228,8 +229,8 @@ impl Viewer {
             "app.forget_reports" => !self.store.get().reports.install_id.is_empty(),
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
-            "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.line_8va" | "note.line_8vb"
-            | "note.pedal_line" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
+            "note.tie" | "note.lyric" | "note.lay_lyrics" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.line_8va"
+            | "note.line_8vb" | "note.pedal_line" | "note.delete" | "note.sharpen" | "note.flatten" => note.is_some_and(|n| !n.rest),
             "measure.insert" | "measure.delete" => note.is_some(),
             // A rest can be held, but takes no other mark.
             "note.mark_fermata"

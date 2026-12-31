@@ -562,3 +562,38 @@ fn a_part_is_saved_as_a_score_of_its_own_with_page_turns_and_nothing_is_replaced
     assert!(again["pageTurns"].as_array().unwrap().is_empty(), "{again}");
     assert_eq!(std::fs::read_to_string(dir.join("duet.musicxml")).unwrap(), long_duet());
 }
+
+#[test]
+fn song_words_are_laid_under_the_notes_after_a_preview_and_one_undo_takes_them_back() {
+    let dir = folder("lyrics");
+    let mut s = Session::start(&[&dir, &dir]);
+    let (info, failed) = s.call("new_score", json!({"instruments": [{"instrument": "voice"}], "measures": 1}));
+    assert!(!failed, "{info}");
+    for (n, step) in ["C", "D", "E", "F"].iter().enumerate() {
+        let args = json!({"part": 1, "measure": 1, "note": n + 1, "step": step, "length": {"value": "quarter"}});
+        assert!(!s.call("write_note", args).1);
+    }
+    let words = |extra: Value| {
+        let mut a = json!({"part": 1, "measure": 1, "note": 1, "text": "вечірня зоря"});
+        a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        a
+    };
+    let (seen, failed) = s.call("distribute_lyrics", words(json!({"preview": true})));
+    assert!(!failed, "{seen}");
+    assert_eq!(seen["placed"].as_array().unwrap().len(), 4, "{seen}");
+    assert_eq!(seen["surplusSyllables"].as_array().unwrap().len(), 1, "one syllable has no note");
+    let (listed, _) = s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1}));
+    assert!(!listed.to_string().contains("ве"), "a preview writes nothing");
+
+    let (done, failed) = s.call("distribute_lyrics", words(json!({})));
+    assert!(!failed, "{done}");
+    let (listed, _) = s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1}));
+    assert!(listed.to_string().contains("чір"), "{listed}");
+    assert!(
+        s.call("distribute_lyrics", words(json!({"text": "ля ля ля ля"}))).1,
+        "old words are kept unless replace says so"
+    );
+    assert!(!s.call("undo", json!({})).1);
+    let (listed, _) = s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1}));
+    assert!(!listed.to_string().contains("чір"), "{listed}");
+}

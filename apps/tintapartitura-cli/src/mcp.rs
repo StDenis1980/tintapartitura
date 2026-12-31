@@ -11,7 +11,7 @@ use craft_i18n::Lang;
 use craft_mcp_server::{Effect, Info, Server, Tools, image_result, object, string, text_result, tool};
 use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
 use serde_json::{Value, json};
-use tintapartitura::{Document, Error, Fonts, Move, Transposition, Way, describe};
+use tintapartitura::{Document, Error, Fonts, Language, Move, Transposition, Way, describe};
 
 use crate::roots::{Roots, shown, write_new};
 
@@ -458,6 +458,46 @@ impl Partitura {
         let (_, mut answer) = self.edit(at, |d| d.set_lyric(at, text))?;
         answer["lyric"] = json!(non_empty(self.document()?.lyric_of(at)));
         Ok(answer)
+    }
+
+    fn distribute_lyrics(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let text = args.get("text").and_then(Value::as_str).ok_or("`text` is the words of the song")?;
+        let language = match args.get("language").and_then(Value::as_str) {
+            None => Language::Auto,
+            Some(code) => Language::from_code(code).ok_or("`language` is auto, uk, ru or es")?,
+        };
+        let verse = int(args, "verse")
+            .map_or(Some(1), |n| u8::try_from(n).ok())
+            .filter(|n| (1..=9).contains(n))
+            .ok_or("`verse` is 1 to 9")?;
+        let replace = args.get("replace").and_then(Value::as_bool).unwrap_or(false);
+        let preview = args.get("preview").and_then(Value::as_bool).unwrap_or(false);
+        let plan = if preview {
+            self.document()?
+                .plan_lyrics(at, text, language, verse)
+                .map_err(|e| describe(Lang::EN, &e))?
+        } else {
+            self.edit(at, |d| d.distribute_lyrics(at, text, language, verse, replace).map(|_| ()))?;
+            // What was written is the plan as it stood before; the replaced count is what it was.
+            self.document()?
+                .plan_lyrics(at, text, language, verse)
+                .map_err(|e| describe(Lang::EN, &e))?
+        };
+        let shown = |n: &craft_notation::NoteRef| json!({"part": n.part + 1, "measure": n.measure + 1, "note": n.note + 1});
+        let mut result = json!({
+            "placed": plan.placed.iter().map(|p| json!({"at": shown(&p.at), "text": p.text, "syllabic": p.syllabic})).collect::<Vec<_>>(),
+            "held": plan.held.iter().map(shown).collect::<Vec<_>>(),
+            "surplusSyllables": plan.surplus,
+            "notesWithoutSyllable": plan.bare,
+            "preview": preview,
+        });
+        if preview {
+            result["wouldReplace"] = json!(plan.replaced);
+        } else {
+            result["canUndo"] = json!(true);
+        }
+        Ok(result)
     }
 
     fn set_chord_symbol(&mut self, args: &Value) -> Result<Value, String> {
@@ -1368,6 +1408,18 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "distribute_lyrics",
+                "Lay song words under the notes",
+                "Cuts the words into syllables (Ukrainian, Russian or Spanish; hyphens typed in a word win; a word ending in a hyphen goes on; `_` holds a note) and puts one under each note of the voice, from the given note on, skipping rests, grace notes and the end of a tie. `verse` is 1 to 9; other verses stay. The answer lists the syllables placed, syllables left over, and notes left bare. Words already in the verse are replaced only with `replace`; with `preview` nothing changes. One change you can undo.",
+                object(
+                    note_props(
+                        json!({"text": {"type": "string", "maxLength": 200000}, "language": {"type": "string", "enum": ["auto", "uk", "ru", "es"]}, "verse": {"type": "integer", "minimum": 1, "maximum": 9}, "replace": {"type": "boolean"}, "preview": {"type": "boolean"}}),
+                    ),
+                    &["part", "measure", "note", "text"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "set_chord_symbol",
                 "Put a chord symbol",
                 "Puts a chord symbol such as F#m7 or Bb/D over the note, in place of one there; empty text takes it away.",
@@ -1670,6 +1722,7 @@ impl Tools for Partitura {
             "copy_notes" => self.copy_notes(args),
             "set_dynamic" => self.set_dynamic(args),
             "set_lyric" => self.set_lyric(args),
+            "distribute_lyrics" => self.distribute_lyrics(args),
             "set_chord_symbol" => self.set_chord_symbol(args),
             "set_text" => self.set_above(args, false),
             "set_tempo" => self.set_above(args, true),

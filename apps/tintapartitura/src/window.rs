@@ -17,7 +17,7 @@ use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
-use tintapartitura::{Document, Fonts, Move, PAPERS, PageTurns, STAFF_MM, Transposition, Way, keys, templates};
+use tintapartitura::{Document, Fonts, Language, LyricsPlan, Move, PAPERS, PageTurns, STAFF_MM, Transposition, Way, keys, templates};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
@@ -107,6 +107,7 @@ pub struct Viewer {
     saving_part: Option<(Option<usize>, bool)>,
     /// Where the page can be turned, worked out when the dialog was opened.
     turning: Option<TurnsDialog>,
+    laying: Option<LyricsDialog>,
     /// Why the last file did not open, until the person closes the dialog that says it.
     failed: Option<String>,
     printing: Option<PrintDialog>,
@@ -224,6 +225,21 @@ impl TransposeDialog {
     }
 }
 
+/// The text, language and verse a plan was made for.
+type LyricsKey = (String, Language, u8);
+
+/// What the "Lay out song words" dialog holds.
+struct LyricsDialog {
+    from: NoteRef,
+    text: String,
+    language: Language,
+    verse: u8,
+    /// Old words in the verse may be replaced.
+    replace: bool,
+    /// What the text, language and verse give; worked out again only when they change.
+    shown: Option<(LyricsKey, Result<LyricsPlan, String>)>,
+}
+
 /// What the "Page turns" dialog shows.
 struct TurnsDialog {
     found: Result<PageTurns, String>,
@@ -318,6 +334,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 exporting_part: None,
                 saving_part: None,
                 turning: None,
+                laying: None,
                 check: None,
                 news: false,
                 arrange: None,
@@ -542,6 +559,18 @@ impl Viewer {
             "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
             "file.save_part_score" => self.saving_part = Some((Some(0), true)),
             "score.page_turns" => self.open_page_turns(),
+            "note.lay_lyrics" => {
+                if let Some(from) = self.selected {
+                    self.laying = Some(LyricsDialog {
+                        from,
+                        text: String::new(),
+                        language: Language::Auto,
+                        verse: 1,
+                        replace: false,
+                        shown: None,
+                    });
+                }
+            }
             "file.save_all_parts" => self.export_all_parts(),
             "score.check" => self.show_check(),
             "note.spread_chords" => self.show_arrange(false),
@@ -1825,6 +1854,106 @@ impl Viewer {
         }
     }
 
+    /// Song words pasted in, laid out as syllables under the notes from the chosen one on.
+    fn lyrics_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let (Some(dialog), Some(document)) = (&mut self.laying, &self.document) else {
+            return;
+        };
+        let key = (dialog.text.clone(), dialog.language, dialog.verse);
+        if dialog.shown.as_ref().is_none_or(|(old, _)| *old != key) {
+            let plan = if dialog.text.trim().is_empty() {
+                Err(String::new())
+            } else {
+                document
+                    .plan_lyrics(dialog.from, &dialog.text, dialog.language, dialog.verse)
+                    .map_err(|e| tintapartitura::describe(lang, &e))
+            };
+            dialog.shown = Some((key, plan));
+        }
+        let (mut apply, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("lay lyrics")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.heading(tr(lang, "Lay out song words"));
+            ui.label(tr(
+                lang,
+                "Paste the words. They are put under the notes of this voice, one syllable to a note, from the selected note on. Type a hyphen to cut a word yourself, and _ for a note that holds the syllable before it.",
+            ));
+            ui.add(
+                egui::TextEdit::multiline(&mut dialog.text)
+                    .desired_rows(5)
+                    .desired_width(f32::INFINITY)
+                    .hint_text(tr(lang, "Words of the song")),
+            );
+            ui.horizontal(|ui| {
+                ui.label(tr(lang, "Language"));
+                egui::ComboBox::from_id_salt("lyrics language")
+                    .selected_text(match dialog.language {
+                        Language::Auto => tr(lang, "Find out"),
+                        Language::Ukrainian => tr(lang, "Ukrainian"),
+                        Language::Russian => tr(lang, "Russian"),
+                        Language::Spanish => tr(lang, "Spanish"),
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut dialog.language, Language::Auto, tr(lang, "Find out"));
+                        ui.selectable_value(&mut dialog.language, Language::Ukrainian, tr(lang, "Ukrainian"));
+                        ui.selectable_value(&mut dialog.language, Language::Russian, tr(lang, "Russian"));
+                        ui.selectable_value(&mut dialog.language, Language::Spanish, tr(lang, "Spanish"));
+                    });
+                ui.label(tr(lang, "Verse"));
+                ui.add(egui::DragValue::new(&mut dialog.verse).range(1..=9));
+            });
+            let mut can = false;
+            match dialog.shown.as_ref().map(|s| &s.1) {
+                Some(Ok(plan)) => {
+                    can = !plan.placed.is_empty();
+                    let list: Vec<String> = plan.placed.iter().take(40).map(|p| p.text.clone()).collect();
+                    ui.label(list.join(" · "));
+                    ui.label(fill(lang, "{count} notes get a syllable", "count", &plan.placed.len().to_string()));
+                    if !plan.surplus.is_empty() {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            fill(lang, "⚠ {count} syllables have no note left", "count", &plan.surplus.len().to_string()),
+                        );
+                    }
+                    if plan.bare > 0 {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            fill(lang, "⚠ {count} notes stay without a syllable", "count", &plan.bare.to_string()),
+                        );
+                    }
+                    if plan.replaced > 0 {
+                        ui.colored_label(
+                            ui.visuals().warn_fg_color,
+                            fill(lang, "⚠ {count} notes already have words in this verse", "count", &plan.replaced.to_string()),
+                        );
+                        ui.checkbox(&mut dialog.replace, tr(lang, "Replace them"));
+                        can &= dialog.replace;
+                    }
+                }
+                Some(Err(error)) if !error.is_empty() => {
+                    ui.colored_label(ui.visuals().error_fg_color, error.as_str());
+                }
+                _ => {}
+            }
+            ui.horizontal(|ui| {
+                apply = ui.add_enabled(can, egui::Button::new(tr(lang, "Lay out"))).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+        });
+        if apply {
+            if let Some(dialog) = self.laying.take() {
+                let result = self.document.as_mut().map(|d| {
+                    d.distribute_lyrics(dialog.from, &dialog.text, dialog.language, dialog.verse, dialog.replace)
+                        .map(|_| ())
+                });
+                self.edited(result);
+            }
+        } else if cancel || response.should_close() {
+            self.laying = None;
+        }
+    }
+
     fn export(&mut self, part: Option<usize>) {
         let names = self.part_names();
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
@@ -2071,6 +2200,7 @@ impl Viewer {
             || self.exporting_part.is_some()
             || self.saving_part.is_some()
             || self.turning.is_some()
+            || self.laying.is_some()
             || self.naming_template.is_some()
             || self.arrange.is_some()
             || self.failed.is_some()
@@ -2396,6 +2526,7 @@ impl eframe::App for Viewer {
         self.transpose_dialog(ui.ctx());
         self.save_part_score_dialog(ui.ctx());
         self.page_turns_dialog(ui.ctx());
+        self.lyrics_dialog(ui.ctx());
         self.export_part_dialog(ui.ctx());
         self.check_window(ui.ctx());
         self.whats_new(ui.ctx());
