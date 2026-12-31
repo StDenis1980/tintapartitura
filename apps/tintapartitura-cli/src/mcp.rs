@@ -95,6 +95,16 @@ fn ranges_of(args: &Value) -> Result<tintapartitura::settings::Ranges, String> {
     Ok(ranges)
 }
 
+/// What the page turns proposed are, with the measures counted from 1.
+fn turns_json(found: &tintapartitura::PageTurns) -> Value {
+    let proposed: Vec<Value> = found
+        .proposed
+        .iter()
+        .map(|t| json!({"page": t.page, "startsMeasure": t.measure + 1, "quarterNotesToTurn": t.quarters}))
+        .collect();
+    json!({"pageTurns": proposed, "pagesWithoutARest": found.unsolved})
+}
+
 /// A place counted from 1, as the command line counts it.
 fn place(args: &Value, key: &str) -> Result<usize, String> {
     int(args, key)
@@ -614,6 +624,45 @@ impl Partitura {
         };
         result["warnings"] = Value::Array(warnings);
         result["dryRun"] = Value::Bool(dry_run);
+        Ok(result)
+    }
+
+    fn save_part_score(&mut self, args: &Value) -> Result<Value, String> {
+        let target = self
+            .roots
+            .new_target(args.get("path").and_then(Value::as_str).unwrap_or_default())?;
+        let part = place(args, "part")?;
+        let turns = args.get("page_turns").and_then(Value::as_bool).unwrap_or(false);
+        let (bytes, found) = self.document()?.part_score(part, turns).map_err(|e| describe(Lang::EN, &e))?;
+        write_new(&target, &bytes)?;
+        let mut result = turns_json(&found);
+        result["saved"] = Value::String(shown(&target));
+        Ok(result)
+    }
+
+    fn page_turns(&mut self, args: &Value) -> Result<Value, String> {
+        let part = if args.get("part").is_some() { place(args, "part")? } else { 0 };
+        let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
+        let d = self.document()?;
+        let found = d.page_turns(part).map_err(|e| describe(Lang::EN, &e))?;
+        let mut result = turns_json(&found);
+        if apply {
+            if d.parts().len() != 1 {
+                return Err(
+                    "page breaks are made in a score of one part: save the part with save_part_score first (with page_turns), or open it"
+                        .into(),
+                );
+            }
+            let measures: Vec<usize> = found.proposed.iter().map(|t| t.measure).collect();
+            let at = NoteRef {
+                part: 0,
+                measure: measures.first().copied().unwrap_or(0),
+                note: 0,
+            };
+            let done = self.edit(at, |d| d.set_page_breaks(&measures))?.1;
+            result["canUndo"] = done["canUndo"].clone();
+        }
+        result["applied"] = Value::Bool(apply);
         Ok(result)
     }
 
@@ -1419,6 +1468,26 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "save_part_score",
+                "Save a part as a score of its own",
+                "Writes one part as a MusicXML file of its own (a new file in a folder this server may write to, never a file that is there), to be opened and edited: its notes, ties and keys, with the tempo and rehearsal marks of the score and without the score's line and page breaks. The open score is not changed. With `page_turns`, page breaks are added so that each right-hand page ends in a rest or a long note; the result lists them.",
+                object(
+                    json!({"part": {"type": "integer", "minimum": 1}, "path": string("The new file: absolute, or relative to the first write folder."), "page_turns": {"type": "boolean"}}),
+                    &["part", "path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "page_turns",
+                "Where a player can turn the page",
+                "Lays the part out as its own sheet and says, for each right-hand page that does not end in a rest or a long note, which measure the next page should start with (breaks already asked for stay). `pagesWithoutARest` are pages for which no place was found. With `apply`, in a score of one part, the breaks are written as one change you can undo.",
+                object(
+                    json!({"part": {"type": "integer", "minimum": 1}, "apply": {"type": "boolean"}}),
+                    &[],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "set_key",
                 "Change the key",
                 "Changes the key from a measure on, as the part reads it (sharps positive, flats negative); every part gets the same key. Notes keep their pitches.",
@@ -1608,6 +1677,8 @@ impl Tools for Partitura {
             "set_clef" => self.set_clef(args),
             "set_pickup" => self.set_pickup(args),
             "transpose" => self.transpose(args),
+            "save_part_score" => self.save_part_score(args),
+            "page_turns" => self.page_turns(args),
             "set_score_info" => self.set_score_info(args),
             "set_page" => self.set_page(args),
             "delete_measure" => self.change_measure(args, false),

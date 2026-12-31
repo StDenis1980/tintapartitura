@@ -17,7 +17,7 @@ use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
-use tintapartitura::{Document, Fonts, Move, PAPERS, STAFF_MM, Transposition, Way, keys, templates};
+use tintapartitura::{Document, Fonts, Move, PAPERS, PageTurns, STAFF_MM, Transposition, Way, keys, templates};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
@@ -103,6 +103,10 @@ pub struct Viewer {
     /// The name being typed for a new template.
     naming_template: Option<String>,
     exporting_part: Option<Option<usize>>,
+    /// The part and whether page turns are added, while "Save a part as its own score" is open.
+    saving_part: Option<(Option<usize>, bool)>,
+    /// Where the page can be turned, worked out when the dialog was opened.
+    turning: Option<TurnsDialog>,
     /// Why the last file did not open, until the person closes the dialog that says it.
     failed: Option<String>,
     printing: Option<PrintDialog>,
@@ -220,6 +224,13 @@ impl TransposeDialog {
     }
 }
 
+/// What the "Page turns" dialog shows.
+struct TurnsDialog {
+    found: Result<PageTurns, String>,
+    /// The score has one part, so its breaks are the part's own.
+    single: bool,
+}
+
 struct PrintDialog {
     printers: Vec<craft_print::Printer>,
     chosen: Option<String>,
@@ -305,6 +316,8 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 info: None,
                 transposing: None,
                 exporting_part: None,
+                saving_part: None,
+                turning: None,
                 check: None,
                 news: false,
                 arrange: None,
@@ -527,6 +540,8 @@ impl Viewer {
             "note.delete" => self.delete(),
             "file.save_pdf" => self.export(None),
             "file.save_part_pdf" => self.exporting_part = Some(Some(0)),
+            "file.save_part_score" => self.saving_part = Some((Some(0), true)),
+            "score.page_turns" => self.open_page_turns(),
             "file.save_all_parts" => self.export_all_parts(),
             "score.check" => self.show_check(),
             "note.spread_chords" => self.show_arrange(false),
@@ -1678,6 +1693,138 @@ impl Viewer {
         }
     }
 
+    fn save_part_score_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let names = self.part_names();
+        let Some((part, turns)) = &mut self.saving_part else { return };
+        let (mut done, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("save a part as a score")).show(ctx, |ui| {
+            ui.set_width(380.0);
+            ui.heading(tr(lang, "Save a part as its own score"));
+            part_choice(ui, lang, "saved part score", &names, part, false);
+            ui.checkbox(turns, tr(lang, "End right-hand pages on a rest, so the page can be turned"));
+            ui.label(
+                egui::RichText::new(tr(
+                    lang,
+                    "The part can be opened and edited like any score; this score is not changed.",
+                ))
+                .weak(),
+            );
+            ui.horizontal(|ui| {
+                done = ui.button(tr(lang, "Done")).clicked();
+                cancel = ui.button(tr(lang, "Cancel")).clicked();
+            });
+            done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
+        });
+        if done {
+            if let Some((part, turns)) = self.saving_part.take() {
+                self.save_part_score(part.unwrap_or(0), turns);
+            }
+        } else if cancel || response.should_close() {
+            self.saving_part = None;
+        }
+    }
+
+    fn save_part_score(&mut self, part: usize, turns: bool) {
+        let names = self.part_names();
+        let Some(document) = &self.document else { return };
+        let name = match names.get(part) {
+            Some(part) => format!("{} - {part}.musicxml", document.title),
+            None => format!("{}.musicxml", document.title),
+        };
+        let copy = document.part_score(part, turns);
+        crate::tinta_report::idle();
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("MusicXML", &["musicxml", "xml"])
+            .set_file_name(name)
+            .save_file()
+        else {
+            return;
+        };
+        let written = copy.and_then(|(bytes, found)| {
+            std::fs::write(&path, bytes)?;
+            Ok(found)
+        });
+        self.message = match written {
+            Ok(found) => {
+                let saved = fill(self.lang, "Saved {path}", "path", &path.display().to_string());
+                if turns && !found.unsolved.is_empty() {
+                    format!(
+                        "{saved} {}",
+                        fill(
+                            self.lang,
+                            "{count} right-hand pages have no rest to turn on",
+                            "count",
+                            &found.unsolved.len().to_string()
+                        )
+                    )
+                } else {
+                    saved
+                }
+            }
+            Err(error) => error.to_string(),
+        };
+    }
+
+    /// Looks for the places where a part can be turned, for the part of a score of one part or
+    /// the first part of a score.
+    fn open_page_turns(&mut self) {
+        let Some(document) = &self.document else { return };
+        let single = document.parts().len() == 1;
+        let found = document.page_turns(0).map_err(|e| e.to_string());
+        self.turning = Some(TurnsDialog { found, single });
+    }
+
+    fn page_turns_dialog(&mut self, ctx: &egui::Context) {
+        let lang = self.lang;
+        let Some(dialog) = &self.turning else { return };
+        let (mut apply, mut cancel) = (false, false);
+        let response = egui::Modal::new(egui::Id::unique("page turns")).show(ctx, |ui| {
+            ui.set_width(420.0);
+            ui.heading(tr(lang, "Page turns"));
+            if !dialog.single {
+                ui.label(tr(
+                    lang,
+                    "Page breaks are made in a part on its own: save the part as its own score, with page turns, and open it.",
+                ));
+            }
+            match &dialog.found {
+                Err(error) => {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                Ok(found) => {
+                    if found.proposed.is_empty() && found.unsolved.is_empty() {
+                        ui.label(tr(lang, "Every right-hand page already ends where the page can be turned."));
+                    }
+                    for turn in &found.proposed {
+                        let text = fill(lang, "Page {page} ends before measure {measure}", "page", &turn.page.to_string());
+                        ui.label(craft_i18n::fmt(&text, &[("measure", &(turn.measure + 1).to_string())]));
+                    }
+                    for page in &found.unsolved {
+                        ui.label(fill(lang, "⚠ Page {page}: no rest to turn on was found", "page", &page.to_string()));
+                    }
+                }
+            }
+            ui.horizontal(|ui| {
+                let can = dialog.single && dialog.found.as_ref().is_ok_and(|f| !f.proposed.is_empty());
+                apply = ui.add_enabled(can, egui::Button::new(tr(lang, "Add these page breaks"))).clicked();
+                cancel = ui.button(tr(lang, "Close")).clicked();
+            });
+        });
+        if apply {
+            if let Some(dialog) = self.turning.take() {
+                let measures: Vec<usize> = dialog
+                    .found
+                    .map(|f| f.proposed.iter().map(|t| t.measure).collect())
+                    .unwrap_or_default();
+                let result = self.document.as_mut().map(|d| d.set_page_breaks(&measures));
+                self.edited(result);
+            }
+        } else if cancel || response.should_close() {
+            self.turning = None;
+        }
+    }
+
     fn export(&mut self, part: Option<usize>) {
         let names = self.part_names();
         let (Some(document), Ok(fonts)) = (&self.document, &self.fonts) else {
@@ -1922,6 +2069,8 @@ impl Viewer {
             || self.info.is_some()
             || self.transposing.is_some()
             || self.exporting_part.is_some()
+            || self.saving_part.is_some()
+            || self.turning.is_some()
             || self.naming_template.is_some()
             || self.arrange.is_some()
             || self.failed.is_some()
@@ -2245,6 +2394,8 @@ impl eframe::App for Viewer {
         self.info_dialog(ui.ctx());
         self.page_dialog(ui.ctx());
         self.transpose_dialog(ui.ctx());
+        self.save_part_score_dialog(ui.ctx());
+        self.page_turns_dialog(ui.ctx());
         self.export_part_dialog(ui.ctx());
         self.check_window(ui.ctx());
         self.whats_new(ui.ctx());

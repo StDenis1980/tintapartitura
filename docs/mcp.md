@@ -47,6 +47,8 @@ comes with the window's control channel.
 | `insert_measure`, `delete_measure` | A measure in the middle, in every part |
 | `set_clef`, `set_pickup` | A clef from a measure on; a pickup before the first full measure |
 | `transpose` | The whole score, one `part`, or whole measures (`first`, `last`), by `semitones` or into a `key` (`Bb`, `F# minor`; `direction` up, down or nearest), keys and chord symbols too. Returns `warnings`: notes outside the instrument's range (`ranges` as in `check_score`) and ties that lose their other end. `dry_run` only lists them |
+| `save_part_score` | One `part` as a MusicXML file of its own, new file only, with the tempo and rehearsal marks of the score and without its breaks; `page_turns` adds page breaks so right-hand pages end on a rest. The open score is not changed |
+| `page_turns` | Where the player of a `part` can turn the page: the measure each right-hand page should end before (`pagesWithoutARest` where none was found); `apply` writes the breaks in a score of one part as one undoable change |
 | `set_score_info` | The title and the composer |
 | `copy_measures` | Puts the music of other measures in place of these |
 | `toggle_line` | Puts or takes an 8va, 8vb or pedal line, to the end of a measure |

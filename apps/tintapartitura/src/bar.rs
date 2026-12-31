@@ -49,6 +49,8 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("score.transpose", None, Some("Transpose…")),
             Item("file.save_pdf", None, Some("Save as PDF…")),
             Item("file.save_part_pdf", None, Some("Save a part as PDF…")),
+            Item("file.save_part_score", None, Some("Save a part as its own score…")),
+            Item("score.page_turns", None, Some("Page turns…")),
             Item("file.save_all_parts", None, Some("Save all parts as PDF…")),
             Item("score.check", None, Some("Check before printing…")),
             Item("file.print", None, Some("Print…")),
@@ -213,6 +215,8 @@ impl Viewer {
             | "file.save_as"
             | "file.save_pdf"
             | "file.save_part_pdf"
+            | "file.save_part_score"
+            | "score.page_turns"
             | "file.save_all_parts"
             | "score.check"
             | "note.spread_chords"

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use craft_engrave::{Options, Page, PdfFonts, SvgOptions};
+pub use craft_engrave::{PageTurn, PageTurns};
 use craft_i18n::Lang;
 use craft_notation::CLEFS;
 use craft_notation::{
@@ -515,6 +516,32 @@ impl Document {
         }
         found.sort_by_key(|f| f.0);
         Ok(found.into_iter().map(|f| f.1).collect())
+    }
+
+    /// One part as the bytes of a MusicXML file of its own, with the tempo and rehearsal marks
+    /// of the score, and, if `turns`, with page breaks that let its player turn the page on a
+    /// rest. The score is not changed. What was proposed comes with it.
+    pub fn part_score(&self, part: usize, turns: bool) -> Result<(Vec<u8>, PageTurns), Error> {
+        let bytes = self.editor.part_xml(part)?;
+        if !turns {
+            return Ok((bytes, PageTurns::default()));
+        }
+        let mut own = Editor::open(bytes)?;
+        let proposed = own_page_turns(&own, 0)?;
+        own.set_page_breaks(&proposed.proposed.iter().map(|t| t.measure).collect::<Vec<_>>())?;
+        Ok((own.save()?, proposed))
+    }
+
+    /// Where the player of a part could turn the page on a rest, laid out as the part's own
+    /// sheet is: a proposed measure counts from 0 in the full score.
+    pub fn page_turns(&self, part: usize) -> Result<PageTurns, Error> {
+        own_page_turns(&self.editor, part)
+    }
+
+    /// Starts a new page at each of the measures (from 0), as one step. For a score of one part.
+    pub fn set_page_breaks(&mut self, measures: &[usize]) -> Result<(), Error> {
+        self.editor.set_page_breaks(measures)?;
+        self.laid_out_again()
     }
 
     /// See [`Editor::set_pickup`].
@@ -1398,6 +1425,21 @@ fn file_name_part(text: &str) -> String {
         .take(60)
         .collect();
     cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_owned()
+}
+
+/// The page turns proposed for a part's own sheet, in the measures of the editor's score.
+fn own_page_turns(editor: &Editor, part: usize) -> Result<PageTurns, Error> {
+    let score = &editor.import().score;
+    let sheet = score.single_part(part).ok_or(EditError::NoNote)?;
+    let options = Options::for_score(&sheet);
+    let mut found = craft_engrave::page_turns(&sheet, &options)?;
+    // The sheet's measures gather runs of rest; the file's do not.
+    if let Some(own) = sheet.parts.first() {
+        for turn in &mut found.proposed {
+            turn.measure = own.first_source_measure(turn.measure);
+        }
+    }
+    Ok(found)
 }
 
 /// The range of a part's instrument as the user changed it.

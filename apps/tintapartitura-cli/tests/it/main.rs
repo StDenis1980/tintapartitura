@@ -484,3 +484,81 @@ fn a_score_moves_into_a_key_and_the_notes_out_of_range_are_listed_first() {
         "no such measures"
     );
 }
+
+/// Two parts of 120 measures of four quarter notes each; the second rests in measures 41 and 42.
+fn long_duet() -> String {
+    let notes = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>256</duration><type>quarter</type></note>".repeat(4);
+    let rest = "<note><rest measure=\"yes\"/><duration>1024</duration></note>";
+    let part = |id: &str, silent: bool| {
+        let measures: String = (1..=120)
+            .map(|n| {
+                let head = if n == 1 {
+                    "<attributes><divisions>256</divisions></attributes>"
+                } else {
+                    ""
+                };
+                let marks = if id == "P1" && n == 1 {
+                    "<direction><direction-type><rehearsal>A</rehearsal></direction-type></direction>"
+                } else {
+                    ""
+                };
+                let body = if silent && (41..=42).contains(&n) { rest } else { notes.as_str() };
+                format!(r#"<measure number="{n}">{head}{marks}{body}</measure>"#)
+            })
+            .collect();
+        format!(r#"<part id="{id}">{measures}</part>"#)
+    };
+    format!(
+        r#"<score-partwise><part-list><score-part id="P1"><part-name>First</part-name></score-part><score-part id="P2"><part-name>Second</part-name></score-part></part-list>{}{}</score-partwise>"#,
+        part("P1", false),
+        part("P2", true)
+    )
+}
+
+#[test]
+fn a_part_is_saved_as_a_score_of_its_own_with_page_turns_and_nothing_is_replaced() {
+    let dir = folder("part-score");
+    std::fs::write(dir.join("duet.musicxml"), long_duet()).unwrap();
+    let mut s = Session::start(&[&dir, &dir]);
+    s.call("open_score", json!({"path": "duet.musicxml"}));
+
+    // The page turns of a part are listed first; a score of two parts takes no breaks itself.
+    let (turns, failed) = s.call("page_turns", json!({"part": 2}));
+    assert!(!failed, "{turns}");
+    let proposed = turns["pageTurns"].as_array().unwrap();
+    assert!(
+        proposed
+            .iter()
+            .any(|t| t["page"] == 1 && (41..=43).contains(&t["startsMeasure"].as_u64().unwrap())),
+        "{turns}"
+    );
+    let (refused, failed) = s.call("page_turns", json!({"part": 2, "apply": true}));
+    assert!(failed && refused.as_str().unwrap().contains("one part"), "{refused}");
+
+    let (saved, failed) = s.call("save_part_score", json!({"part": 2, "path": "second.musicxml", "page_turns": true}));
+    assert!(!failed, "{saved}");
+    assert!(!saved["pageTurns"].as_array().unwrap().is_empty());
+    assert!(
+        s.call("save_part_score", json!({"part": 2, "path": "second.musicxml"})).1,
+        "a file that is there is not replaced"
+    );
+    assert!(
+        s.call("save_part_score", json!({"part": 3, "path": "third.musicxml"})).1,
+        "no such part"
+    );
+    assert!(
+        s.call("save_part_score", json!({"part": 1, "path": "../outside.musicxml"})).1,
+        "only the write folder"
+    );
+    assert!(!dir.join("outside.musicxml").exists());
+
+    // The copy is a score of one part with its own breaks, and the duet was not touched.
+    let (info, failed) = s.call("open_score", json!({"path": "second.musicxml"}));
+    assert!(!failed, "{info}");
+    assert_eq!(info["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(info["parts"][0]["name"], "Second");
+    // The breaks are there already, so there is nothing more to propose, and what is left is plain.
+    let (again, _) = s.call("page_turns", json!({}));
+    assert!(again["pageTurns"].as_array().unwrap().is_empty(), "{again}");
+    assert_eq!(std::fs::read_to_string(dir.join("duet.musicxml")).unwrap(), long_duet());
+}

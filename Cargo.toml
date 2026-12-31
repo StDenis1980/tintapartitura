@@ -11,14 +11,14 @@ repository = "https://github.com/StDenis1980/tintapartitura"
 
 # craft-libs fork until the two crates are merged upstream; all at one rev.
 [workspace.dependencies]
-craft-notation = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6" }
-craft-engrave = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6", features = ["pdf"] }
-craft-mcp-server = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6" }
-craft-i18n = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6" }
-craft-i18n-build = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6" }
-craft-keymap = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6", features = ["egui"] }
-craft-settings = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6" }
-craft-print = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6" }
+craft-notation = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248" }
+craft-engrave = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248", features = ["pdf"] }
+craft-mcp-server = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248" }
+craft-i18n = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248" }
+craft-i18n-build = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248" }
+craft-keymap = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248", features = ["egui"] }
+craft-settings = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248" }
+craft-print = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248" }
 # Only to turn on the fonts with the signs: ✕, ⚠, ♭, ♯.
 egui = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d", features = ["monochrome_emoji_fonts"] }
 eframe = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
@@ -45,7 +45,7 @@ egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9
 egui_glow = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
 eframe = { git = "https://github.com/storytold/egui.git", rev = "6efc317490d9aaac118cd7a2bc9471b0a2eca96d" }
 winit = { git = "https://github.com/storytold/winit.git", rev = "3fd7ae64762f82a73b78bd24f453f82c4291067d" }
-krilla = { git = "https://github.com/StDenis1980/craft-libs", rev = "f878832b4e4ebcb6e209b6d4303477ce01705de6" }
+krilla = { git = "https://github.com/StDenis1980/craft-libs", rev = "77e772887f687786574c58b4b34daff1699f4248" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
