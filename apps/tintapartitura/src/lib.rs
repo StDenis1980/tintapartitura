@@ -17,6 +17,7 @@ pub mod recovery;
 pub mod settings;
 pub mod templates;
 pub mod text;
+pub mod tinta_updates;
 
 pub const MUSIC_FONT: &[u8] = include_bytes!(env!("TINTAPARTITURA_MUSIC_FONT"));
 const MUSIC_FAMILY: &str = "Bravura";

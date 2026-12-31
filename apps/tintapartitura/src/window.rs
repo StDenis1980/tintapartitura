@@ -99,6 +99,8 @@ pub struct Viewer {
     pub(crate) check: Option<crate::check_window::CheckWindow>,
     /// Whether the list of changes is open.
     pub(crate) news: bool,
+    /// The check for a new version, and what it found.
+    pub(crate) updates: crate::update_window::Check,
     pub(crate) arrange: Option<crate::arrange_window::ArrangeWindow>,
     /// The name being typed for a new template.
     naming_template: Option<String>,
@@ -266,6 +268,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 exporting_part: None,
                 check: None,
                 news: false,
+                updates: Default::default(),
                 arrange: None,
                 naming_template: None,
                 failed: None,
@@ -278,6 +281,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
             if let Err(error) = &viewer.fonts {
                 viewer.message.clone_from(error);
             }
+            viewer.look_for_update_at_start();
             if let Some(path) = score {
                 viewer.open(path);
             }
@@ -615,6 +619,10 @@ impl Viewer {
             }
 
             "app.whats_new" => self.news = true,
+            "app.check_updates" => self.updates.state.check(true),
+            "app.updates_at_start" => {
+                self.store.update(|prefs| prefs.updates.at_start = !prefs.updates.at_start);
+            }
             "app.search" => self.search = Some(Search::default()),
             "app.shortcuts" => self.shortcuts = Some(ShortcutEditor::default()),
             "app.export_settings" => self.export_settings(),
@@ -2091,6 +2099,7 @@ impl eframe::App for Viewer {
         self.export_part_dialog(ui.ctx());
         self.check_window(ui.ctx());
         self.whats_new(ui.ctx());
+        self.update_window(ui.ctx());
         self.name_template_dialog(ui.ctx());
         self.arrange_window(ui.ctx());
         self.failure_dialog(ui.ctx());
