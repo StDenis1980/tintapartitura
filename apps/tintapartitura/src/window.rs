@@ -1214,7 +1214,8 @@ impl Viewer {
             (Some(document), Some(note)) => Some(document.set_length(note, value, dots)),
             _ => None,
         };
-        if self.edited(result) {
+        // While writing on, a length the typed note has no room for is still the next one's.
+        if self.edited(result) || self.typed {
             self.pen = Some((value, dots));
         }
     }
