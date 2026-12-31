@@ -237,6 +237,38 @@ impl Partitura {
         Ok(answer)
     }
 
+    fn set_stem(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let up = args.get("up").and_then(Value::as_bool).ok_or("`up` is true or false")?;
+        Ok(self.edit(at, |d| d.set_stem(at, up))?.1)
+    }
+
+    fn toggle_beam(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        Ok(self.edit(at, |d| d.toggle_beam(at))?.1)
+    }
+
+    fn add_interval(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let interval = args.get("interval").and_then(Value::as_u64).filter(|n| (2..=8).contains(n));
+        let interval = interval
+            .and_then(|n| u8::try_from(n).ok())
+            .ok_or("`interval` is a number from 2 to 8")?;
+        let (added, mut answer) = self.edit(at, |d| d.add_interval(at, interval))?;
+        let d = self.document()?;
+        answer["added"] = edited(d, added);
+        Ok(answer)
+    }
+
+    fn repeat_notes(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let from = args.get("from").map(note_at).transpose()?.unwrap_or(at);
+        let (copy, mut answer) = self.edit(at, |d| d.repeat_notes(from, at))?;
+        let d = self.document()?;
+        answer["copy"] = edited(d, copy.0);
+        Ok(answer)
+    }
+
     fn tie(&mut self, args: &Value) -> Result<Value, String> {
         let at = note_at(args)?;
         let (to, mut answer) = self.edit(at, |d| d.tie(at))?;
@@ -1040,6 +1072,40 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "set_stem",
+                "Turn a stem",
+                "Points the stem of this note, and of those beamed to it, up (`up` true) or down.",
+                object(note_props(json!({"up": {"type": "boolean"}})), &["part", "measure", "note", "up"]),
+                Effect::Edits,
+            ),
+            tool(
+                "toggle_beam",
+                "Join or part a beam",
+                "Joins the beam of this note to the chord before it in its voice, or parts it there. Both must be eighths or shorter.",
+                object(note_props(json!({})), &["part", "measure", "note"]),
+                Effect::Edits,
+            ),
+            tool(
+                "add_interval",
+                "Add a note above",
+                "Adds to the chord of this note the note an interval above its highest one, as the key has it, and says where it is (`added`). 2 is a second, 8 an octave.",
+                object(
+                    note_props(json!({"interval": {"type": "integer", "minimum": 2, "maximum": 8}})),
+                    &["part", "measure", "note", "interval"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
+                "repeat_notes",
+                "Repeat notes",
+                "Writes the chords and rests from the note `from` to the note given (one part and voice) once more, right after them; says where the copy starts (`copy`). Grace notes and tuplets cannot be repeated.",
+                object(
+                    note_props(json!({"from": object(note_props(json!({})), &["part", "measure", "note"])})),
+                    &["part", "measure", "note"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "tie",
                 "Tie a note",
                 "Ties a note to the same note right after it, or takes the tie away; says which note it is tied to (`tiedTo`).",
@@ -1367,7 +1433,7 @@ impl Tools for Partitura {
             tool(
                 "set_meter",
                 "Change the meter",
-                "Changes the meter from a measure up to the next change of meter; only measures without notes can take it.",
+                "Changes the meter from a measure up to the next change of meter; notes are counted again into the new measures and tied over the bar lines.",
                 object(
                     json!({
                         "measure": {"type": "integer", "minimum": 1},
@@ -1509,6 +1575,10 @@ impl Tools for Partitura {
             "change_pitch" => self.change_pitch(args),
             "add_to_chord" => self.add_to_chord(args),
             "tie" => self.tie(args),
+            "add_interval" => self.add_interval(args),
+            "set_stem" => self.set_stem(args),
+            "toggle_beam" => self.toggle_beam(args),
+            "repeat_notes" => self.repeat_notes(args),
             "write_rest" => self.write_rest(args),
             "set_length" => self.set_length(args),
             "triplet" => self.triplet(args),
