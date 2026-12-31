@@ -179,6 +179,7 @@ pub fn describe(lang: Lang, error: &Error) -> String {
         EditError::CannotAdd => "a measure cannot be added to this score",
         EditError::NotEmpty => "only an empty last measure can be removed",
         EditError::NothingToTie => "a tie needs the same note or a rest right after this one",
+        EditError::NothingToBeam => "only two eighths or shorter notes can share a beam",
         EditError::NoTriplet => "a triplet cannot be made of this note",
         EditError::TripletInUse => "a triplet with notes after its first one stays",
         EditError::UnknownChord => "that is not a chord symbol this program knows",
@@ -403,6 +404,86 @@ impl Document {
     pub fn write(&mut self, note: NoteRef, step: Step, length: Option<(NoteValue, u8)>) -> Result<(), Error> {
         self.editor.write(note, step, length)?;
         self.laid_out_again()
+    }
+
+    /// Writes the run from one note to the other once more, right after it, and says where
+    /// the first and last of the copy are.
+    pub fn repeat_notes(&mut self, a: NoteRef, b: NoteRef) -> Result<(NoteRef, NoteRef), Error> {
+        let copy = self.editor.repeat_notes(a, b)?;
+        self.laid_out_again()?;
+        Ok(copy)
+    }
+
+    /// Adds the note this interval (2 to 8: a second to an octave) above the top of the chord,
+    /// as the key has it, and says where it is. A rest has nothing to count from.
+    pub fn add_interval(&mut self, note: NoteRef, interval: u8) -> Result<NoteRef, Error> {
+        let top = self.top_of(note).ok_or(craft_notation::EditError::Rest)?;
+        let letters = [Step::C, Step::D, Step::E, Step::F, Step::G, Step::A, Step::B];
+        let from = letters.iter().position(|s| *s == top).unwrap_or(0);
+        let step = letters[(from + usize::from(interval.clamp(2, 8)) - 1) % 7];
+        self.add_to_chord(note, step)
+    }
+
+    /// The letter of the highest note of the chord at `note`.
+    fn top_of(&self, note: NoteRef) -> Option<Step> {
+        let measure = self.editor.import().score.parts.get(note.part)?.measures.get(note.measure)?;
+        let mut before = 0;
+        let chord = measure.events.iter().find(|e| {
+            before += e.notes.len().max(1);
+            before > note.note
+        })?;
+        chord
+            .notes
+            .iter()
+            .filter_map(|n| n.pitch)
+            .max_by_key(|p| (p.octave, p.step as u8))
+            .map(|p| p.step)
+    }
+
+    /// The note or rest standing at this height over or under `(x, y)` on a page, if one of a
+    /// staff is near enough.
+    pub fn column_at(&self, page: usize, x: f32, y: f32) -> Option<NoteRef> {
+        let unit = self.unit();
+        let (mut x, y) = (x / unit, y / unit);
+        let heads = match &self.strip {
+            Some((_, line)) => {
+                x += page as f32 * Self::PIECE;
+                &line.heads
+            }
+            None => &self.pages.get(page)?.heads,
+        };
+        let near = heads.iter().filter(|h| (h.x - x).abs() <= 1.2 && (h.y - y).abs() <= 6.0);
+        near.min_by(|a, b| (a.y - y).abs().total_cmp(&(b.y - y).abs())).map(|h| h.note)
+    }
+
+    /// Puts a note where the person pointed: `height` is how far above the head of `note`, in
+    /// points of the page at zoom 1. A rest becomes a note there; a note gets one more in its
+    /// chord. One step to take back. Says where the new note is.
+    pub fn write_at_height(&mut self, note: NoteRef, height: f32) -> Result<NoteRef, Error> {
+        let name = self.name_of(note).ok_or(craft_notation::EditError::NoNote)?;
+        let target = self.place_of(note).ok_or(craft_notation::EditError::NoNote)?.2 - height;
+        let added = if name.rest {
+            self.editor.write(note, Step::C, None)?;
+            note
+        } else {
+            self.editor.add_to_chord(note, Step::C)?
+        };
+        self.laid_out_again()?;
+        let at = self.place_of(added).ok_or(craft_notation::EditError::NoNote)?.2;
+        // Half a space is one step of the staff.
+        let steps = (2.0 * (at - target) / self.unit()).round().clamp(-21.0, 21.0) as i8;
+        if steps != 0 {
+            match self.editor.change_pitch(added, PitchChange::Step(steps)) {
+                Ok(()) => self.editor.join_undo(),
+                Err(error) => {
+                    self.editor.undo()?;
+                    self.laid_out_again()?;
+                    return Err(error.into());
+                }
+            }
+            self.laid_out_again()?;
+        }
+        Ok(added)
     }
 
     /// Adds a note of this letter on top of a chord; see [`Editor::add_to_chord`].
@@ -1003,6 +1084,33 @@ impl Document {
         let far = |head: &&craft_engrave::Head| (head.x - x).powi(2) + (head.y - y).powi(2);
         let nearest = heads.iter().min_by(|a, b| far(a).total_cmp(&far(b)))?;
         (far(&nearest) <= 1.5).then_some(nearest.note)
+    }
+
+    /// Turns the note's stem the other way, with those beamed to it.
+    pub fn flip_stem(&mut self, note: NoteRef) -> Result<(), Error> {
+        let up = self.stem_up(note).ok_or(craft_notation::EditError::Rest)?;
+        self.editor.set_stem(note, !up)?;
+        self.laid_out_again()
+    }
+
+    /// Which way the stem of this note is drawn now.
+    pub fn stem_up(&self, note: NoteRef) -> Option<bool> {
+        let shown = match &self.strip {
+            Some((_, line)) => std::slice::from_ref(line),
+            None => &self.pages,
+        };
+        shown.iter().flat_map(|p| &p.heads).find(|h| h.note == note).map(|h| h.stem_up)
+    }
+
+    pub fn set_stem(&mut self, note: NoteRef, up: bool) -> Result<(), Error> {
+        self.editor.set_stem(note, up)?;
+        self.laid_out_again()
+    }
+
+    /// Joins the note's beam to the chord before it, or parts it there.
+    pub fn toggle_beam(&mut self, note: NoteRef) -> Result<(), Error> {
+        self.editor.toggle_beam(note)?;
+        self.laid_out_again()
     }
 
     /// The page a note is on and the middle of its head there.

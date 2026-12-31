@@ -1,7 +1,8 @@
 # Tinta Partitura
 
-The music notation program of Tinta Office. Early work: it opens a MusicXML score, shows and
-prints it, and changes the pitch of its notes.
+The music notation program of Tinta Office, in preview: it opens, writes and edits MusicXML
+scores and prints them, as a whole or part by part. It does not play sound yet. Release notes are in
+[docs/tinta-releases](docs/tinta-releases/preview-6.md).
 
 Licensed under either of [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
 
@@ -18,7 +19,7 @@ another computer through Settings › Export and Import, or `--export-settings` 
 
 Click a note to select it. ← and → move between notes, ↑ and ↓ change the note by a letter,
 Ctrl with ↑ ↓ by an octave, Alt with ↑ ↓ by a half step, Esc deselects. Ctrl+Z undoes, Ctrl+S saves.
-Saving changes only the pitches and accidentals you edited; the rest of the file stays as it was.
+Saving leaves what you did not change as it was.
 The first save over an opened file keeps the old one beside it with `.bak` added to its name.
 With a note or rest selected, type A–G to write notes one after another; 1, 2, 4, 8, 6 and 3 set
 a whole, half, quarter, eighth, 16th and 32nd (also for the note just typed), `.` adds a dot,
@@ -32,6 +33,9 @@ see [docs/mcp.md](docs/mcp.md). The installers carry `tintapartitura-cli` beside
 `C:\Program Files\Tinta Partitura\` on Windows, `/usr/bin/` from the deb and rpm,
 `Tinta Partitura.app/Contents/MacOS/` on macOS, and `flatpak run
 --command=tintapartitura-cli io.github.stdenis1980.tintapartitura` from the Flatpak.
+
+R writes the selection again after itself, a double click writes a note where you point, Alt+2 to
+Alt+8 add the note that interval above, Alt+X turns a stem and Alt+B joins or parts a beam.
 
 Shift+A–G adds a note on top of the chord, and T ties the note to the next one (writing it first
 if a rest follows, also across the barline); T again takes the tie away.
