@@ -17,7 +17,7 @@ use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
-use tintapartitura::{Document, Fonts, PAPERS, STAFF_MM, templates};
+use tintapartitura::{Document, Fonts, Move, PAPERS, STAFF_MM, Transposition, Way, keys, templates};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 const ZOOM_STEP: f32 = 1.25;
@@ -93,8 +93,8 @@ pub struct Viewer {
     new_score: Option<NewScoreDialog>,
     /// The title and composer being changed.
     info: Option<(String, String)>,
-    /// The semitones the score is about to be moved by.
-    transposing: Option<(i8, Option<usize>)>,
+    /// The "Transpose" dialog, while it is open.
+    transposing: Option<TransposeDialog>,
     /// The part the "Save a part" dialog has chosen, while it is open.
     pub(crate) check: Option<crate::check_window::CheckWindow>,
     /// Whether the list of changes is open.
@@ -177,6 +177,47 @@ fn part_choice(ui: &mut egui::Ui, lang: craft_i18n::Lang, id: &str, names: &[Str
             .response
             .labelled_by(label.id);
     });
+}
+
+/// What the "Transpose" dialog has chosen so far.
+struct TransposeDialog {
+    into_key: bool,
+    semitones: i8,
+    /// The key to go to, in sharps (positive) or flats (negative); its mode is the old key's.
+    fifths: i8,
+    minor: bool,
+    way: Way,
+    part: Option<usize>,
+    whole: bool,
+    /// The first and last measure, from 1, and how many there are.
+    first: usize,
+    last: usize,
+    count: usize,
+    /// What the choices above would leave out of range, for the choices it was worked out for.
+    shown: Option<(Transposition, Result<Vec<String>, String>)>,
+}
+
+impl TransposeDialog {
+    fn what(&self) -> Transposition {
+        let by = if self.into_key {
+            Move::ToKey {
+                fifths: self.fifths,
+                way: self.way,
+            }
+        } else {
+            Move::Semitones(self.semitones)
+        };
+        Transposition {
+            by,
+            part: self.part,
+            measures: (!self.whole).then(|| {
+                (
+                    self.first.saturating_sub(1),
+                    self.last.saturating_sub(1).max(self.first.saturating_sub(1)),
+                )
+            }),
+        }
+    }
 }
 
 struct PrintDialog {
@@ -371,7 +412,7 @@ impl Viewer {
         }
         match command {
             "file.new" => self.new_score = Some(NewScoreDialog::with_templates(self.templates())),
-            "score.transpose" => self.transposing = Some((2, None)),
+            "score.transpose" => self.open_transpose(),
             "score.page" => self.paging = self.document.as_ref().map(Document::page_setup),
             "score.info" => {
                 self.info = self
@@ -843,22 +884,138 @@ impl Viewer {
         self.redraw();
     }
 
+    /// Opens the dialog over what is selected, or the whole score.
+    fn open_transpose(&mut self) {
+        let Some(document) = &self.document else { return };
+        let count = document.measures(0).len().max(1);
+        let (first, last, whole) = match (self.selected, self.until) {
+            (Some(a), Some(b)) => (a.measure.min(b.measure), a.measure.max(b.measure), false),
+            _ => (0, count - 1, true),
+        };
+        let (fifths, minor) = document.key_at(0, first).unwrap_or((0, false));
+        self.transposing = Some(TransposeDialog {
+            into_key: true,
+            semitones: 2,
+            fifths,
+            minor,
+            way: Way::Nearest,
+            part: None,
+            whole,
+            first: first + 1,
+            last: last + 1,
+            count,
+            shown: None,
+        });
+    }
+
     fn transpose_dialog(&mut self, ctx: &egui::Context) {
         let lang = self.lang;
         let names = self.part_names();
-        let Some((semitones, part)) = &mut self.transposing else { return };
+        let ranges = self.store.get().ranges.clone();
+        let (Some(dialog), Some(document)) = (&mut self.transposing, &self.document) else {
+            return;
+        };
         let (mut done, mut cancel) = (false, false);
+        let what = dialog.what();
+        // What the choices would leave out of range is worked out again only when they change.
+        if dialog.shown.as_ref().is_none_or(|(old, _)| *old != what) {
+            let warnings = document
+                .transposition_warnings(lang, &ranges, &what)
+                .map(|issues| issues.into_iter().map(|i| i.text).collect::<Vec<_>>())
+                .map_err(|e| e.to_string());
+            dialog.shown = Some((what.clone(), warnings));
+        }
+        let key_now = document
+            .key_at(dialog.part.unwrap_or(0), dialog.first.saturating_sub(1))
+            .unwrap_or((0, false));
         let response = egui::Modal::new(egui::Id::unique("transpose")).show(ctx, |ui| {
-            ui.set_width(340.0);
+            ui.set_width(380.0);
             ui.heading(tr(lang, "Transpose"));
             if names.len() > 1 {
-                part_choice(ui, lang, "transposed part", &names, part, true);
+                part_choice(ui, lang, "transposed part", &names, &mut dialog.part, true);
             }
             ui.horizontal(|ui| {
-                let label = ui.label(tr(lang, "Semitones"));
-                ui.add(egui::DragValue::new(semitones).range(-12..=12)).labelled_by(label.id);
+                ui.selectable_value(&mut dialog.into_key, true, tr(lang, "Into a key"));
+                ui.selectable_value(&mut dialog.into_key, false, tr(lang, "By semitones"));
             });
-            ui.label(egui::RichText::new(tr(lang, "Up with a positive number, down with a negative one.")).weak());
+            if dialog.into_key {
+                let now = format!(
+                    "{} {}",
+                    keys::tonic(key_now.0, key_now.1),
+                    tr(lang, if key_now.1 { "minor" } else { "major" })
+                );
+                ui.label(fill(lang, "From {key}", "key", &now));
+                // The new key has the mode of the old one.
+                dialog.minor = key_now.1;
+                ui.horizontal(|ui| {
+                    let label = ui.label(tr(lang, "Into"));
+                    let name = |f: i8| {
+                        format!(
+                            "{} {}",
+                            keys::tonic(f, dialog.minor),
+                            tr(lang, if dialog.minor { "minor" } else { "major" })
+                        )
+                    };
+                    egui::ComboBox::from_id_salt("transpose key")
+                        .selected_text(name(dialog.fifths))
+                        .show_ui(ui, |ui| {
+                            for f in -7..=7 {
+                                let signs = match f {
+                                    0 => String::new(),
+                                    f if f > 0 => format!("  {f}♯"),
+                                    f => format!("  {}♭", -f),
+                                };
+                                ui.selectable_value(&mut dialog.fifths, f, format!("{}{signs}", name(f)));
+                            }
+                        })
+                        .response
+                        .labelled_by(label.id);
+                });
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut dialog.way, Way::Up, tr(lang, "Up"));
+                    ui.selectable_value(&mut dialog.way, Way::Down, tr(lang, "Down"));
+                    ui.selectable_value(&mut dialog.way, Way::Nearest, tr(lang, "The nearer way"));
+                });
+            } else {
+                ui.horizontal(|ui| {
+                    let label = ui.label(tr(lang, "Semitones"));
+                    ui.add(egui::DragValue::new(&mut dialog.semitones).range(-12..=12))
+                        .labelled_by(label.id);
+                });
+                ui.label(egui::RichText::new(tr(lang, "Up with a positive number, down with a negative one.")).weak());
+            }
+            ui.checkbox(&mut dialog.whole, tr(lang, "The whole score"));
+            if !dialog.whole {
+                ui.horizontal(|ui| {
+                    let label = ui.label(tr(lang, "From measure"));
+                    let count = dialog.count;
+                    ui.add(egui::DragValue::new(&mut dialog.first).range(1..=count))
+                        .labelled_by(label.id);
+                    let label = ui.label(tr(lang, "to"));
+                    let first = dialog.first;
+                    ui.add(egui::DragValue::new(&mut dialog.last).range(first..=count))
+                        .labelled_by(label.id);
+                });
+                dialog.last = dialog.last.max(dialog.first);
+            }
+            ui.separator();
+            match dialog.shown.as_ref().map(|(_, w)| w) {
+                Some(Err(error)) => {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+                Some(Ok(warnings)) if !warnings.is_empty() => {
+                    ui.label(egui::RichText::new(tr(lang, "Out of range or broken after the move:")).strong());
+                    for text in warnings.iter().take(6) {
+                        ui.label(format!("⚠ {text}"));
+                    }
+                    if warnings.len() > 6 {
+                        ui.label(fill(lang, "and {count} more", "count", &(warnings.len() - 6).to_string()));
+                    }
+                }
+                _ => {
+                    ui.label(egui::RichText::new(tr(lang, "Every note stays in the range of its instrument.")).weak());
+                }
+            }
             ui.horizontal(|ui| {
                 done = ui.button(tr(lang, "Done")).clicked();
                 cancel = ui.button(tr(lang, "Cancel")).clicked();
@@ -866,8 +1023,8 @@ impl Viewer {
             done |= ui.input(|input| input.key_pressed(egui::Key::Enter));
         });
         if done {
-            if let Some((semitones, part)) = self.transposing.take() {
-                let result = self.document.as_mut().map(|d| d.transpose(semitones, part));
+            if let Some(dialog) = self.transposing.take() {
+                let result = self.document.as_mut().map(|d| d.transpose_by(&dialog.what()));
                 self.edited(result);
             }
         } else if cancel || response.should_close() {

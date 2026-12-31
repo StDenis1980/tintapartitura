@@ -11,8 +11,10 @@ use craft_notation::{
     ChangeKind, Clip, DirectionKind, EditError, Editor, Finding, Instrument, LineKind, NoteRef, NoteValue, Phrase, Pitch, PitchChange,
     Step, usual_range,
 };
+pub use craft_notation::{Move, Transposition, Way};
 use resvg::{tiny_skia, usvg};
 
+pub mod keys;
 pub mod recovery;
 pub mod settings;
 pub mod templates;
@@ -448,6 +450,71 @@ impl Document {
     pub fn transpose(&mut self, semitones: i8, part: Option<usize>) -> Result<(), Error> {
         self.editor.transpose(semitones, part)?;
         self.laid_out_again()
+    }
+
+    /// See [`Editor::transpose_by`].
+    pub fn transpose_by(&mut self, what: &Transposition) -> Result<(), Error> {
+        self.editor.transpose_by(what)?;
+        self.laid_out_again()
+    }
+
+    /// The key (sharps positive, flats negative) a part is in at a measure, and whether it is a
+    /// minor one.
+    pub fn key_at(&self, part: usize, measure: usize) -> Option<(i8, bool)> {
+        let (fifths, mode) = self.editor.key_at(part, measure)?;
+        Some((fifths, mode.as_deref() == Some("minor")))
+    }
+
+    /// The move into the key named `key` ("Bb", "f# minor"); without a mode in the name the
+    /// key has the mode of the key at the start of the passage. `None` if it is not a key.
+    pub fn move_to_key(&self, key: &str, way: Way, part: Option<usize>, measures: Option<(usize, usize)>) -> Option<Transposition> {
+        let (_, minor) = self.key_at(part.unwrap_or(0), measures.map_or(0, |m| m.0))?;
+        let fifths = keys::parse(key, minor)?;
+        Some(Transposition {
+            by: Move::ToKey { fifths, way },
+            part,
+            measures,
+        })
+    }
+
+    /// What would stand out if the score were moved as `what` says, as the check words it:
+    /// notes outside the range of their instrument in the measures that move, and ties that
+    /// would lose their other end. Nothing is changed. `ranges` holds the instrument ranges
+    /// the user changed.
+    pub fn transposition_warnings(&self, lang: Lang, ranges: &settings::Ranges, what: &Transposition) -> Result<Vec<Issue>, Error> {
+        let moved = self.editor.transposed(what)?;
+        let limits = |part: &craft_notation::Part| ranged(ranges, part).or_else(|| usual_range(part));
+        let before = craft_notation::check(&self.editor.import().score, |_, part| limits(part));
+        let after = craft_notation::check(&moved, |_, part| limits(part));
+        let touched = |part: usize, measure: usize| {
+            what.part.is_none_or(|p| p == part) && what.measures.is_none_or(|(first, last)| (first..=last).contains(&measure))
+        };
+        let said = |text: &'static str, note: NoteRef, name: &str| Issue {
+            text: craft_i18n::fmt(
+                text::tr(lang, text),
+                &[
+                    ("part", moved.parts.get(note.part).map_or("", |p| p.name.as_str())),
+                    ("measure", &self.measure_number(note.part, note.measure)),
+                    ("note", name),
+                ],
+            ),
+            note: Some(note),
+        };
+        let mut found: Vec<(usize, Issue)> = Vec::new();
+        for finding in after {
+            match finding {
+                Finding::OutOfRange { note, pitch } if touched(note.part, note.measure) => found.push((
+                    note.measure,
+                    said("{part}, measure {measure}: {note} is outside the range", note, &pitch_name(pitch)),
+                )),
+                Finding::Tie { note } if !before.contains(&finding) => {
+                    found.push((note.measure, said("{part}, measure {measure}: a tie has no other end", note, "")));
+                }
+                _ => {}
+            }
+        }
+        found.sort_by_key(|f| f.0);
+        Ok(found.into_iter().map(|f| f.1).collect())
     }
 
     /// See [`Editor::set_pickup`].
@@ -1168,12 +1235,7 @@ impl Document {
     pub fn check(&self, lang: Lang, ranges: &settings::Ranges) -> Vec<Issue> {
         // As written, also while the score is shown at concert pitch.
         let score = &self.editor.import().score;
-        let changed = |part: &craft_notation::Part| {
-            let own = ranges.get(Instrument::of(part)?.id)?;
-            let midi = |text: &str| Pitch::parse(text).and_then(|p| u8::try_from(p.midi()).ok());
-            Some((midi(&own[0])?, midi(&own[1])?))
-        };
-        let found = craft_notation::check(score, |_, part| changed(part).or_else(|| usual_range(part)));
+        let found = craft_notation::check(score, |_, part| ranged(ranges, part).or_else(|| usual_range(part)));
         let said = |text: &'static str, part: usize, measure: usize, note: &str| {
             let part_name = score.parts.get(part).map_or("", |p| p.name.as_str());
             let number = self.measure_number(part, measure);
@@ -1336,6 +1398,13 @@ fn file_name_part(text: &str) -> String {
         .take(60)
         .collect();
     cleaned.trim_matches(|c: char| c == '.' || c.is_whitespace()).to_owned()
+}
+
+/// The range of a part's instrument as the user changed it.
+fn ranged(ranges: &settings::Ranges, part: &craft_notation::Part) -> Option<(u8, u8)> {
+    let own = ranges.get(Instrument::of(part)?.id)?;
+    let midi = |text: &str| Pitch::parse(text).and_then(|p| u8::try_from(p.midi()).ok());
+    Some((midi(&own[0])?, midi(&own[1])?))
 }
 
 /// Something the check found, and the note to go to.

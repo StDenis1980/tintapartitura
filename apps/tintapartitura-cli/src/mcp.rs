@@ -11,7 +11,7 @@ use craft_i18n::Lang;
 use craft_mcp_server::{Effect, Info, Server, Tools, image_result, object, string, text_result, tool};
 use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
 use serde_json::{Value, json};
-use tintapartitura::{Document, Error, Fonts, describe};
+use tintapartitura::{Document, Error, Fonts, Move, Transposition, Way, describe};
 
 use crate::roots::{Roots, shown, write_new};
 
@@ -79,6 +79,20 @@ fn ok(value: Value) -> Value {
 
 fn int(args: &Value, key: &str) -> Option<i64> {
     args.get(key).and_then(Value::as_i64)
+}
+
+/// The instrument ranges a call changes, from its `ranges`.
+fn ranges_of(args: &Value) -> Result<tintapartitura::settings::Ranges, String> {
+    let mut ranges = tintapartitura::settings::Ranges::new();
+    for range in args.get("ranges").and_then(Value::as_array).into_iter().flatten().take(64) {
+        let text = |key: &str| range.get(key).and_then(Value::as_str).unwrap_or_default();
+        let (instrument, low, high) = (text("instrument"), text("low"), text("high"));
+        if [low, high].iter().any(|note| craft_notation::Pitch::parse(note).is_none()) {
+            return Err(format!("{instrument}: give `low` and `high` as notes such as C4 or Bb3"));
+        }
+        ranges.insert(instrument.to_owned(), [low.to_owned(), high.to_owned()]);
+    }
+    Ok(ranges)
 }
 
 /// A place counted from 1, as the command line counts it.
@@ -538,16 +552,69 @@ impl Partitura {
     }
 
     fn transpose(&mut self, args: &Value) -> Result<Value, String> {
-        let semitones = int(args, "semitones")
-            .and_then(|n| i8::try_from(n).ok())
-            .ok_or("`semitones` is a whole number, -24 to 24")?;
         let part = args.get("part").map(|_| place(args, "part")).transpose()?;
+        let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+        let ranges = ranges_of(args)?;
+        let d = self.document()?;
+        let count = d.measures(part.unwrap_or(0)).len();
+        // `first` and `last` are whole measures; either one alone takes the other's end of the score.
+        let measures = if args.get("first").is_some() || args.get("last").is_some() {
+            let first = if args.get("first").is_some() { place(args, "first")? } else { 0 };
+            let last = if args.get("last").is_some() {
+                place(args, "last")?
+            } else {
+                count.saturating_sub(1)
+            };
+            Some((first, last))
+        } else {
+            None
+        };
+        let what = match (args.get("semitones"), args.get("key").and_then(Value::as_str)) {
+            (Some(_), None) => {
+                let semitones = int(args, "semitones")
+                    .and_then(|n| i8::try_from(n).ok())
+                    .ok_or("`semitones` is a whole number, -24 to 24")?;
+                Transposition {
+                    by: Move::Semitones(semitones),
+                    part,
+                    measures,
+                }
+            }
+            (None, Some(key)) => {
+                let way = match args.get("direction").and_then(Value::as_str).unwrap_or("nearest") {
+                    "up" => Way::Up,
+                    "down" => Way::Down,
+                    "nearest" => Way::Nearest,
+                    _ => return Err("`direction` is up, down or nearest".into()),
+                };
+                d.move_to_key(key, way, part, measures)
+                    .ok_or_else(|| format!("`{key}` is not a key: give a note name such as Bb or F# and, if you like, major or minor"))?
+            }
+            _ => return Err("give `semitones` or `key`, not both".into()),
+        };
+        // What the move leaves outside the range of an instrument is returned, not refused.
+        let warnings: Vec<Value> = d
+            .transposition_warnings(Lang::EN, &ranges, &what)
+            .map_err(|e| describe(Lang::EN, &e))?
+            .into_iter()
+            .map(|issue| match issue.note {
+                Some(n) => json!({"found": issue.text, "part": n.part + 1, "measure": n.measure + 1, "note": n.note + 1}),
+                None => json!({"found": issue.text}),
+            })
+            .collect();
         let at = NoteRef {
             part: part.unwrap_or(0),
-            measure: 0,
+            measure: measures.map_or(0, |m| m.0),
             note: 0,
         };
-        Ok(self.edit(at, |d| d.transpose(semitones, part))?.1)
+        let mut result = if dry_run {
+            edited(self.document()?, at)
+        } else {
+            self.edit(at, |d| d.transpose_by(&what))?.1
+        };
+        result["warnings"] = Value::Array(warnings);
+        result["dryRun"] = Value::Bool(dry_run);
+        Ok(result)
     }
 
     fn set_key(&mut self, args: &Value) -> Result<Value, String> {
@@ -759,15 +826,7 @@ impl Partitura {
     }
 
     fn check_score(&mut self, args: &Value) -> Result<Value, String> {
-        let mut ranges = tintapartitura::settings::Ranges::new();
-        for range in args.get("ranges").and_then(Value::as_array).into_iter().flatten().take(64) {
-            let text = |key: &str| range.get(key).and_then(Value::as_str).unwrap_or_default();
-            let (instrument, low, high) = (text("instrument"), text("low"), text("high"));
-            if [low, high].iter().any(|note| craft_notation::Pitch::parse(note).is_none()) {
-                return Err(format!("{instrument}: give `low` and `high` as notes such as C4 or Bb3"));
-            }
-            ranges.insert(instrument.to_owned(), [low.to_owned(), high.to_owned()]);
-        }
+        let ranges = ranges_of(args)?;
         let issues: Vec<Value> = self
             .document()?
             .check(craft_i18n::Lang::EN, &ranges)
@@ -1343,10 +1402,19 @@ impl Tools for Partitura {
             tool(
                 "transpose",
                 "Transpose the score",
-                "Moves every part, key and chord symbol up (or down, negative) by `semitones`; with `part`, that part alone.",
+                "Moves notes, keys and chord symbols, as one step you can undo: up (or down, negative) by `semitones`, or into the `key` named (\"Bb\", \"F# minor\"; without a mode the key keeps the mode it is in), up, down or the nearest way (`direction`). With `part`, that part alone; with `first` and `last`, only those whole measures, and the key they left is said again after them. The result lists `warnings`: notes outside their instrument's range (change the limits with `ranges` as in check_score) and ties that lose their other end. With `dry_run` nothing is changed and the warnings are the preview.",
                 object(
-                    json!({"semitones": {"type": "integer", "minimum": -24, "maximum": 24}, "part": {"type": "integer", "minimum": 1}}),
-                    &["semitones"],
+                    json!({
+                        "semitones": {"type": "integer", "minimum": -24, "maximum": 24},
+                        "key": {"type": "string", "description": "The key to go to, such as Bb, F# minor, E♭ major."},
+                        "direction": {"type": "string", "enum": ["up", "down", "nearest"], "description": "Only with `key`; nearest by default."},
+                        "part": {"type": "integer", "minimum": 1},
+                        "first": {"type": "integer", "minimum": 1},
+                        "last": {"type": "integer", "minimum": 1},
+                        "dry_run": {"type": "boolean"},
+                        "ranges": {"type": "array", "maxItems": 64, "items": {"type": "object", "properties": {"instrument": string("flute, alto-sax, violin…"), "low": string("Lowest written note, such as C4."), "high": string("Highest written note, such as D7.")}, "required": ["instrument", "low", "high"]}},
+                    }),
+                    &[],
                 ),
                 Effect::Edits,
             ),

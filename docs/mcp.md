@@ -46,7 +46,7 @@ comes with the window's control channel.
 | `set_text`, `set_tempo` | Words or a tempo mark over a note |
 | `insert_measure`, `delete_measure` | A measure in the middle, in every part |
 | `set_clef`, `set_pickup` | A clef from a measure on; a pickup before the first full measure |
-| `transpose` | The whole score, or one `part`, up or down, keys and chord symbols too |
+| `transpose` | The whole score, one `part`, or whole measures (`first`, `last`), by `semitones` or into a `key` (`Bb`, `F# minor`; `direction` up, down or nearest), keys and chord symbols too. Returns `warnings`: notes outside the instrument's range (`ranges` as in `check_score`) and ties that lose their other end. `dry_run` only lists them |
 | `set_score_info` | The title and the composer |
 | `copy_measures` | Puts the music of other measures in place of these |
 | `toggle_line` | Puts or takes an 8va, 8vb or pedal line, to the end of a measure |

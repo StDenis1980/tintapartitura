@@ -373,3 +373,35 @@ fn a_kept_template_starts_a_new_piece_and_can_be_deleted() {
     assert!(tintapartitura::templates::list(&dir).is_empty());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn the_notes_a_move_would_push_out_of_range_are_found_only_where_it_moves() {
+    use tintapartitura::{Way, keys};
+    // A flute in F major with its first measure at the top of its range and the second low.
+    let note = |step: &str, alter: &str, octave: u8| {
+        format!("<note><pitch><step>{step}</step>{alter}<octave>{octave}</octave></pitch><duration>2</duration><type>half</type></note>")
+    };
+    let xml = format!(
+        r#"<score-partwise><part-list><score-part id="P1"><part-name>Flute</part-name><midi-instrument id="I"><midi-program>74</midi-program></midi-instrument></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>-1</fifths></key></attributes>{}{}</measure><measure number="2">{}{}</measure></part></score-partwise>"#,
+        note("A", "", 6),
+        note("B", "<alter>-1</alter>", 6),
+        note("F", "", 5),
+        note("G", "", 5)
+    );
+    let document = Document::from_bytes(xml.into_bytes(), "test".into()).unwrap();
+    let ranges = Default::default();
+    let whole = document.move_to_key("Bb", Way::Up, None, None).unwrap();
+    let low_only = document.move_to_key("Bb", Way::Up, None, Some((1, 1))).unwrap();
+    let all = document.transposition_warnings(craft_i18n::Lang::EN, &ranges, &whole).unwrap();
+    let low = document.transposition_warnings(craft_i18n::Lang::EN, &ranges, &low_only).unwrap();
+    assert!(!all.is_empty() && low.is_empty());
+    assert!(all.iter().all(|issue| issue.note.is_some_and(|n| n.measure == 0)));
+    // The mode of the key it comes from is kept unless the name says one.
+    assert_eq!(
+        document.move_to_key("G", Way::Up, None, None).map(|t| t.by),
+        document.move_to_key("G major", Way::Up, None, None).map(|t| t.by)
+    );
+    assert_eq!(keys::tonic(-1, false), "F");
+    assert!(document.move_to_key("nonsense", Way::Up, None, None).is_none());
+}

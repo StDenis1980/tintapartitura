@@ -32,7 +32,7 @@ use std::process::ExitCode;
 
 use craft_i18n::Lang;
 use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
-use tintapartitura::{Document, Error, Fonts, settings, staff_names};
+use tintapartitura::{Document, Error, Fonts, Way, settings, staff_names};
 
 fn export(score: &std::path::Path, out: &std::path::Path, part: Option<usize>) -> Result<(), Error> {
     let document = Document::open(score)?;
@@ -54,6 +54,8 @@ enum Change {
     Tempo(String),
     Transpose(i8),
     TransposePart(i8),
+    /// Into a key: its name, the way, the measures (from 0) and whether the part alone.
+    TransposeKey(String, Way, Option<(usize, usize)>, bool),
     Title(String),
     /// A place in `PAPERS`.
     Paper(usize),
@@ -203,6 +205,23 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "tempo" => Change::Tempo(value.to_owned()),
             "transpose" => Change::Transpose(value.parse().ok()?),
             "transpose-part" => Change::TransposePart(value.parse().ok()?),
+            "transpose-key" | "transpose-key-part" => {
+                // KEY[:up|down|near][:FIRST-LAST]
+                let (mut way, mut measures) = (Way::Nearest, None);
+                for field in fields.by_ref() {
+                    match field {
+                        "up" => way = Way::Up,
+                        "down" => way = Way::Down,
+                        "near" => way = Way::Nearest,
+                        range => {
+                            let (first, last) = range.split_once('-').unwrap_or((range, range));
+                            let number = |n: &str| n.parse::<usize>().ok()?.checked_sub(1);
+                            measures = Some((number(first)?, number(last)?));
+                        }
+                    }
+                }
+                Change::TransposeKey(value.to_owned(), way, measures, kind == "transpose-key-part")
+            }
             "title" => Change::Title(value.to_owned()),
             "paper" => Change::Paper(tintapartitura::PAPERS.iter().position(|p| p.0 == value)?),
             "staff-size" => Change::Staff(value.parse().ok()?),
@@ -298,6 +317,20 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Tempo(text) => document.set_tempo(note, &text),
                     Change::Transpose(semitones) => document.transpose(semitones, None),
                     Change::TransposePart(semitones) => document.transpose(semitones, Some(note.part)),
+                    Change::TransposeKey(key, way, measures, part_only) => {
+                        let part = part_only.then_some(note.part);
+                        let what = document
+                            .move_to_key(&key, way, part, measures)
+                            .ok_or_else(|| format!("{key} is not a key"))?;
+                        // What the move leaves outside the range of an instrument is said, not stopped.
+                        for issue in document
+                            .transposition_warnings(Lang::EN, &Default::default(), &what)
+                            .map_err(|e| e.to_string())?
+                        {
+                            eprintln!("warning: {}", issue.text);
+                        }
+                        document.transpose_by(&what)
+                    }
                     Change::Title(text) => document.set_title(&text),
                     Change::Paper(paper) => document.set_page(Some(paper), None),
                     Change::Staff(mm) => document.set_page(None, Some(mm)),
@@ -365,7 +398,7 @@ const USAGE: &str = "usage:
   tintapartitura --help | --version
 
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, 8va[:LASTMEASURE], 8vb[:LASTMEASURE], pedal[:LASTMEASURE], repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|turn|inverted-turn|mordent|inverted-mordent|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, 8va[:LASTMEASURE], 8vb[:LASTMEASURE], pedal[:LASTMEASURE], repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), transpose-key:KEY[:up|down|near][:FIRST[-LAST]] such as transpose-key:Bb:up:5-12 (notes outside an instrument's range are listed; transpose-key-part moves the part named by PART alone), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|turn|inverted-turn|mordent|inverted-mordent|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.";

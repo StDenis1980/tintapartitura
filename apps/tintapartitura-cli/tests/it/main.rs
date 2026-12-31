@@ -437,3 +437,50 @@ fn text_for_a_lyric_a_chord_symbol_or_a_dynamic_has_a_limit() {
     ok["text"] = json!("la");
     assert!(!s.call("set_lyric", ok).1);
 }
+
+/// A flute in F major: A6 and B♭6 in the first measure, F5 in the second.
+const FLUTE_IN_F: &str = r#"<score-partwise><part-list><score-part id="P1"><part-name>Flute</part-name><midi-instrument id="I"><midi-program>74</midi-program></midi-instrument></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>-1</fifths></key></attributes>
+<note><pitch><step>A</step><octave>6</octave></pitch><duration>2</duration><type>half</type></note>
+<note><pitch><step>B</step><alter>-1</alter><octave>6</octave></pitch><duration>2</duration><type>half</type></note></measure>
+<measure number="2"><note><pitch><step>F</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>"#;
+
+#[test]
+fn a_score_moves_into_a_key_and_the_notes_out_of_range_are_listed_first() {
+    let dir = folder("transpose-key");
+    std::fs::write(dir.join("flute.musicxml"), FLUTE_IN_F).unwrap();
+    let mut s = Session::start(&[&dir, &dir]);
+    s.call("open_score", json!({"path": "flute.musicxml"}));
+    let first_pitch = |s: &mut Session| s.call("list_notes", json!({"part": 1})).0["notes"][0]["pitch"].clone();
+    let before = first_pitch(&mut s);
+
+    // Up a fourth takes the flute above its top note; the preview says where and changes nothing.
+    let (preview, failed) = s.call("transpose", json!({"key": "Bb", "direction": "up", "dry_run": true}));
+    assert!(!failed, "{preview}");
+    assert_eq!(preview["dryRun"], true);
+    let warnings = preview["warnings"].as_array().unwrap();
+    assert!(
+        !warnings.is_empty() && warnings.iter().all(|w| w["measure"] == 1 && w["part"] == 1),
+        "{preview}"
+    );
+    assert_eq!(first_pitch(&mut s), before);
+    assert_eq!(preview["canUndo"], false, "a preview leaves nothing to take back");
+
+    // Down a fifth stays in range; the same words apply it and one undo takes it back.
+    let (done, failed) = s.call("transpose", json!({"key": "B♭ major", "direction": "down"}));
+    assert!(!failed && done["warnings"].as_array().unwrap().is_empty(), "{done}");
+    assert_ne!(first_pitch(&mut s), before);
+    assert!(!s.call("undo", json!({})).1);
+    assert_eq!(first_pitch(&mut s), before);
+
+    // Only the second measure: the first stays and the key it left is said again.
+    let (done, failed) = s.call("transpose", json!({"key": "C", "direction": "down", "first": 2, "last": 2}));
+    assert!(!failed, "{done}");
+    assert_eq!(first_pitch(&mut s), before);
+    assert!(s.call("transpose", json!({"key": "H"})).1);
+    assert!(s.call("transpose", json!({"key": "C", "semitones": 2})).1, "one or the other");
+    assert!(
+        s.call("transpose", json!({"key": "C", "first": 5, "last": 6})).1,
+        "no such measures"
+    );
+}
