@@ -1815,6 +1815,7 @@ impl Viewer {
             || self.failed.is_some()
             || self.asking.is_some()
             || self.words.is_some()
+            || self.news
             // An open list or menu takes the arrows.
             || egui::Popup::is_any_open(ui.ctx())
         {
