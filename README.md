@@ -28,6 +28,12 @@ Ctrl+N (or "New score…") asks for title, composer, instruments, meter, key and
 on one page and starts at the first rest. Typing past the last measure adds one; Ctrl+B adds an
 empty measure and Ctrl+Shift+B removes the last one if it has no notes.
 
+Notes › "Change time signature…" (Ctrl+Alt+M) changes the meter of music that is written: only the
+sign, move the bar lines (ties join the pieces), or make the notes longer or shorter (×2, ×4, ÷2,
+÷4) and count them again; for the whole score or some measures. The window shows the new number
+of measures and what stops the change before anything is changed; it is one undo step. The same
+is `--change-meter` on the command line and the `change_meter` tool.
+
 AI assistants: `tintapartitura-cli mcp --automation-read-root DIR --automation-write-root DIR`,
 see [docs/mcp.md](docs/mcp.md). The installers carry `tintapartitura-cli` beside the program:
 `C:\Program Files\Tinta Partitura\` on Windows, `/usr/bin/` from the deb and rpm,
