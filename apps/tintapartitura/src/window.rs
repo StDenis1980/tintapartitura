@@ -1214,7 +1214,8 @@ impl Viewer {
             (Some(document), Some(note)) => Some(document.set_length(note, value, dots)),
             _ => None,
         };
-        if self.edited(result) {
+        // While writing on, a length the typed note has no room for is still the next one's.
+        if self.edited(result) || self.typed {
             self.pen = Some((value, dots));
         }
     }
@@ -1815,6 +1816,7 @@ impl Viewer {
             || self.failed.is_some()
             || self.asking.is_some()
             || self.words.is_some()
+            || self.news
             // An open list or menu takes the arrows.
             || egui::Popup::is_any_open(ui.ctx())
         {
