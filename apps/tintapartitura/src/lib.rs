@@ -13,11 +13,14 @@ use craft_notation::{
 };
 use resvg::{tiny_skia, usvg};
 
+mod meter;
 pub mod recovery;
 pub mod settings;
 pub mod templates;
 pub mod text;
 pub mod tinta_updates;
+
+pub use meter::{MeterArgs, describe_plan};
 
 pub const MUSIC_FONT: &[u8] = include_bytes!(env!("TINTAPARTITURA_MUSIC_FONT"));
 const MUSIC_FAMILY: &str = "Bravura";
@@ -48,6 +51,8 @@ pub enum Error {
     Print(#[from] craft_print::Error),
     #[error(transparent)]
     Edit(#[from] craft_notation::EditError),
+    #[error(transparent)]
+    Meter(#[from] craft_notation::MeterError),
 }
 
 /// The fonts pages are drawn with: the music font that ships with the program and a serif face

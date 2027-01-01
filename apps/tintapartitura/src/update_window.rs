@@ -90,10 +90,11 @@ impl Viewer {
         }
     }
 
-    /// Draws the window while there is something to say, after the question about error reports.
+    /// Draws the window while there is something to say, after the question about error reports
+    /// and the list of what is new: one window at a time.
     pub(crate) fn update_window(&mut self, ctx: &egui::Context) {
         self.run_update_check(ctx);
-        if crate::tinta_report::available() && self.store.get().reports.consent.is_none() {
+        if self.news || crate::tinta_report::available() && self.store.get().reports.consent.is_none() {
             return;
         }
         let lang = self.lang;

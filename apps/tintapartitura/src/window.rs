@@ -10,6 +10,7 @@ use eframe::egui;
 use tintapartitura::recovery::{self, Keeper};
 
 use crate::bar::{Search, Tab};
+use crate::meter_dialog::{Answer as MeterAnswer, MeterDialog};
 use crate::new_score::{Answer, NewScoreDialog};
 use crate::shortcuts::ShortcutEditor;
 use crate::theme;
@@ -17,6 +18,7 @@ use crate::tinta_feedback::Feedback;
 use crate::words::{Kind, Words};
 use tintapartitura::settings::{self, COMMANDS, Prefs};
 use tintapartitura::text::{I18N, fill, tr};
+use tintapartitura::tinta_updates::Shown;
 use tintapartitura::{Document, Fonts, PAPERS, STAFF_MM, templates};
 
 const ZOOM: std::ops::RangeInclusive<f32> = 0.25..=4.0;
@@ -107,6 +109,7 @@ pub struct Viewer {
     exporting_part: Option<Option<usize>>,
     /// Why the last file did not open, until the person closes the dialog that says it.
     failed: Option<String>,
+    meter_dialog: Option<MeterDialog>,
     printing: Option<PrintDialog>,
     /// The paper and staff height being chosen.
     paging: Option<(Option<usize>, f32)>,
@@ -272,6 +275,7 @@ pub fn run(score: Option<PathBuf>) -> Result<(), String> {
                 arrange: None,
                 naming_template: None,
                 failed: None,
+                meter_dialog: None,
                 printing: None,
                 paging: None,
                 keeper: Keeper::default(),
@@ -382,6 +386,11 @@ impl Viewer {
                     .document
                     .as_ref()
                     .map(|d| (d.score().title.clone(), d.score().composer.clone()))
+            }
+            "measure.change_meter" => {
+                if self.document.is_some() {
+                    self.meter_dialog = Some(MeterDialog::new(self.selected.map_or(1, |n| n.measure + 1)));
+                }
             }
             "file.open" => self.choose_and_open(),
             "measure.insert" | "measure.delete" => {
@@ -981,6 +990,31 @@ impl Viewer {
         }
     }
 
+    fn meter_change_dialog(&mut self, ctx: &egui::Context) {
+        let (Some(dialog), Some(document)) = (&mut self.meter_dialog, &self.document) else {
+            self.meter_dialog = None;
+            return;
+        };
+        match dialog.show(ctx, self.lang, document) {
+            MeterAnswer::Open => {}
+            MeterAnswer::Cancel => self.meter_dialog = None,
+            MeterAnswer::Apply(args) => {
+                self.meter_dialog = None;
+                let result = args.build().and_then(|change| {
+                    self.document
+                        .as_mut()
+                        .map_or(Ok(()), |d| d.change_meter(&change).map(|_| ()).map_err(|e| e.to_string()))
+                });
+                match result {
+                    Ok(()) => {
+                        self.edited(Some(Ok(())));
+                    }
+                    Err(error) => self.message = error,
+                }
+            }
+        }
+    }
+
     fn new_score_dialog(&mut self, ctx: &egui::Context) {
         let Some(dialog) = &mut self.new_score else { return };
         match dialog.show(ctx, self.lang) {
@@ -1222,7 +1256,8 @@ impl Viewer {
             (Some(document), Some(note)) => Some(document.set_length(note, value, dots)),
             _ => None,
         };
-        if self.edited(result) {
+        // While writing on, a length the typed note has no room for is still the next one's.
+        if self.edited(result) || self.typed {
             self.pen = Some((value, dots));
         }
     }
@@ -1821,8 +1856,11 @@ impl Viewer {
             || self.naming_template.is_some()
             || self.arrange.is_some()
             || self.failed.is_some()
+            || self.meter_dialog.is_some()
             || self.asking.is_some()
             || self.words.is_some()
+            || self.news
+            || !matches!(self.updates.state.shown(), Shown::Nothing)
             // An open list or menu takes the arrows.
             || egui::Popup::is_any_open(ui.ctx())
         {
@@ -2162,6 +2200,7 @@ impl eframe::App for Viewer {
         self.arrange_window(ui.ctx());
         self.failure_dialog(ui.ctx());
         self.new_score_dialog(ui.ctx());
+        self.meter_change_dialog(ui.ctx());
         self.search_dialog(ui.ctx());
         self.shortcut_dialog(ui.ctx());
         self.unsaved_dialog(ui.ctx());

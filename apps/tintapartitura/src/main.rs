@@ -15,6 +15,7 @@ mod apple_events;
 mod arrange_window;
 mod bar;
 mod check_window;
+mod meter_dialog;
 mod new_score;
 mod panels;
 mod shortcuts;
@@ -33,7 +34,7 @@ use std::process::ExitCode;
 
 use craft_i18n::Lang;
 use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
-use tintapartitura::{Document, Error, Fonts, settings, staff_names};
+use tintapartitura::{Document, Error, Fonts, MeterArgs, describe_plan, settings, staff_names};
 
 fn export(score: &std::path::Path, out: &std::path::Path, part: Option<usize>) -> Result<(), Error> {
     let document = Document::open(score)?;
@@ -282,6 +283,7 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
     let mut document = Document::open(score).map_err(|e| e.to_string())?;
     let (pairs, rest) = args.as_chunks::<2>();
     let mut out = None;
+    let mut dry_run = false;
     for [flag, value] in pairs {
         match flag.to_str() {
             Some("--change") => {
@@ -342,9 +344,26 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     done.map_err(|e| e.to_string())?;
                 }
             }
+            Some("--change-meter") => {
+                let usage = "--change-meter takes mode=signature|rebar|scale,meter=3/4[,ratio=2/1,range=1-47,inner=,remainder=,tempo=,confirm=,dry-run=yes]";
+                let args = MeterArgs::parse(value.to_str().ok_or(usage)?)?;
+                let change = args.build()?;
+                let dry = args.dry_run.unwrap_or(false);
+                let plan = if dry {
+                    document.preview_meter_change(&change)
+                } else {
+                    document.change_meter(&change)
+                };
+                let plan = plan.map_err(|e| format!("{}: {e}", value.display()))?;
+                println!("{}{}", if dry { "dry run: " } else { "" }, describe_plan(&plan));
+                dry_run |= dry;
+            }
             Some("--save") => out = Some(value),
             _ => return Err(usage.into()),
         }
+    }
+    if dry_run && out.is_none() && rest.is_empty() {
+        return Ok(());
     }
     let out = out.filter(|_| rest.is_empty()).ok_or(usage)?;
     document.save(out).map_err(|e| e.to_string())
@@ -360,6 +379,7 @@ const USAGE: &str = "usage:
   tintapartitura SCORE --pdf OUT.pdf [--part N | --concert]
   tintapartitura SCORE --print [PRINTER]
   tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT ... --save OUT
+  tintapartitura SCORE --change-meter mode=scale,meter=3/4,ratio=2/1[,range=1-47][,dry-run=yes] ... [--save OUT]
   tintapartitura SCORE --add-measures N | --remove-measures N ... --save OUT
   tintapartitura --new OUT [--instrument ID]... [--title T] [--composer C] [--key SHARPS] [--time 3/4] [--measures N]
   tintapartitura --export-settings FILE | --import-settings FILE
@@ -369,7 +389,15 @@ PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..
 length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, 8va[:LASTMEASURE], 8vb[:LASTMEASURE], pedal[:LASTMEASURE], repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|turn|inverted-turn|mordent|inverted-mordent|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
-An empty lyric: or chordsym: removes it.";
+An empty lyric: or chordsym: removes it.
+
+--change-meter changes the meter of music that is written already. mode=signature changes only
+the sign; rebar counts the music again into measures of the new meter; scale makes the notes
+longer or shorter by ratio=2/1, 4/1, 1/2 or 1/4 first. range=FROM-TO counts measures from 1
+(the whole score by default). inner=ask|single|until-next says what to do with signs of meter
+inside the range, remainder=block|pad|short what to do with music left after the last whole
+measure, tempo=keep|no whether tempo marks follow (scale), confirm=yes to go on when some
+measures do not fill the new meter (signature). dry-run=yes only says what would happen.";
 
 /// A closed output, as with `--help | head -1`, is not an error.
 fn say(text: &str) -> Result<(), String> {
@@ -413,7 +441,7 @@ fn main() -> ExitCode {
             if rest
                 .first()
                 .and_then(|f| f.to_str())
-                .is_some_and(|f| ["--change", "--add-measures", "--remove-measures", "--save"].contains(&f)) =>
+                .is_some_and(|f| ["--change", "--change-meter", "--add-measures", "--remove-measures", "--save"].contains(&f)) =>
         {
             edit(score, rest)
         }
