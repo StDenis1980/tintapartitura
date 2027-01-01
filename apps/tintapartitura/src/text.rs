@@ -36,7 +36,13 @@ pub static I18N: LazyLock<I18n> = LazyLock::new(|| {
 });
 
 pub fn tr(lang: Lang, text: &'static str) -> &'static str {
-    I18N.t(lang, text)
+    let found = I18N.t(lang, text);
+    // The update window's words are the same in every Tinta program and come with its module.
+    if found == text {
+        crate::tinta_updates::tr(I18N.code(lang), text)
+    } else {
+        found
+    }
 }
 
 /// A translated sentence with its one `{name}` filled.

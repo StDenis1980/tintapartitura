@@ -160,6 +160,8 @@ fn items(tab: Tab) -> &'static [Item] {
         Tab::Help => &[
             Item("app.shortcuts", None, Some("Keyboard Shortcuts…")),
             Item("app.whats_new", None, Some("What’s new")),
+            Item("app.check_updates", None, Some(tintapartitura::tinta_updates::CHECK)),
+            Item("app.updates_at_start", None, Some(tintapartitura::tinta_updates::AT_START)),
             Item("app.share", None, Some("Share Tinta Office")),
             Item("app.feedback", None, Some("Send feedback…")),
             Item("app.error_reports", None, Some("Send error reports automatically")),
@@ -378,6 +380,7 @@ impl Viewer {
         let chosen = shown
             || (id == "view.concert" && self.document.as_ref().is_some_and(tintapartitura::Document::is_concert))
             || (id == "app.error_reports" && self.store.get().reports.consent == Some(true))
+            || (id == "app.updates_at_start" && self.store.get().updates.at_start)
             || note.is_some_and(|n| match id {
                 "note.dot" => n.length.is_some_and(|l| l.1 > 0),
                 "note.triplet" => n.tuplet,

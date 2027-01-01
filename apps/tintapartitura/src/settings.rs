@@ -18,6 +18,7 @@ pub struct Prefs {
     /// Instrument ranges the user changed for the check before printing: by instrument id, the
     /// lowest and highest written note ("C4").
     pub ranges: Ranges,
+    pub updates: UpdatePrefs,
 }
 
 pub type Ranges = std::collections::BTreeMap<String, [String; 2]>;
@@ -40,6 +41,33 @@ impl ReportsPrefs {
         if !self.install_id.is_empty() {
             self.forget_pending = Some(std::mem::take(&mut self.install_id));
         }
+    }
+}
+
+/// Whether the program looks for a new version when it starts.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[serde(default)]
+pub struct UpdatePrefs {
+    pub at_start: bool,
+    /// When a new version was last offered, in Unix seconds; 0 before the first time.
+    pub last_offer: i64,
+}
+
+impl Default for UpdatePrefs {
+    fn default() -> Self {
+        Self {
+            at_start: true,
+            last_offer: 0,
+        }
+    }
+}
+
+impl UpdatePrefs {
+    /// Whether a start at `now` looks for a new version: at most once a day after an offer. An
+    /// offer in the future (the clock was set back) doesn't stop it.
+    pub fn due(&self, now: i64) -> bool {
+        const PAUSE: i64 = 24 * 60 * 60;
+        self.at_start && !(0..PAUSE).contains(&now.saturating_sub(self.last_offer))
     }
 }
 
@@ -143,7 +171,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 145] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 147] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("measure.change_meter", "Change time signature…", Some("Cmd+Alt+M")),
     ("file.open", "Open…", Some("Cmd+O")),
@@ -285,6 +313,8 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 145] = [
     ("app.export_settings", "Export Settings…", None),
     ("app.import_settings", "Import Settings…", None),
     ("app.whats_new", "What’s new", None),
+    ("app.check_updates", crate::tinta_updates::CHECK, None),
+    ("app.updates_at_start", crate::tinta_updates::AT_START, None),
     ("app.share", "Share Tinta Office", None),
     ("app.feedback", "Send feedback…", None),
     ("app.error_reports", "Send error reports automatically", None),

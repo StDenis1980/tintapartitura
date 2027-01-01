@@ -18,6 +18,7 @@ pub mod recovery;
 pub mod settings;
 pub mod templates;
 pub mod text;
+pub mod tinta_updates;
 
 pub use meter::{MeterArgs, describe_plan};
 
