@@ -141,6 +141,7 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.dynamic_f", None, Some("f")),
             Item("note.dynamic_ff", None, Some("ff")),
             DIVIDER,
+            Item("measure.change_meter", None, Some("Change time signature…")),
             Item("measure.add", None, Some("Add measure")),
             Item("measure.insert", None, Some("Insert measure before")),
             Item("measure.delete", None, Some("Delete measure")),

@@ -209,6 +209,9 @@ impl Viewer {
                         }
                     }
                 });
+                if ui.small_button(tr(lang, "Change the music too…")).clicked() {
+                    command = Some("measure.change_meter");
+                }
             }
             heading(ui, tr(lang, "Key signature"));
             // "0" alone says nothing: with no signs, say so.

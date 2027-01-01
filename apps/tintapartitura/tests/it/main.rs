@@ -429,3 +429,40 @@ fn a_note_is_put_where_pointed_and_repeated_and_stacked() {
     let (copy, _) = document.repeat_notes(added, added).unwrap();
     assert_eq!(document.name_of(copy).unwrap().pitch, "F5");
 }
+
+const TWO_BARS: &str = r#"<score-partwise><part-list><score-part id="P1"><part-name>Flute</part-name></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure>
+<measure number="2"><note><pitch><step>D</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>"#;
+
+/// The window, the command line and the MCP server ask the same way, so a dry run says what
+/// the change then does, and one undo takes the change back.
+#[test]
+fn a_change_of_meter_says_what_it_will_do_and_is_one_step() {
+    let ask = tintapartitura::MeterArgs::parse("mode=rebar,meter=2/4").unwrap().build().unwrap();
+    let mut document = Document::from_bytes(TWO_BARS.into(), "test".into()).unwrap();
+    let said = document.preview_meter_change(&ask).unwrap();
+    assert!(!document.can_undo(), "a preview changes nothing");
+    assert_eq!((said.measures_before, said.measures_after), (2, 4));
+    let done = document.change_meter(&ask).unwrap();
+    assert_eq!(said, done);
+    assert_eq!(document.score().parts[0].measures.len(), 4);
+    assert!(document.undo().unwrap() && !document.can_undo());
+    assert_eq!(document.score().parts[0].measures.len(), 2);
+}
+
+/// Asks that are not whole are refused with what is missing; there is no silent default.
+#[test]
+fn a_change_of_meter_without_a_mode_or_with_a_wrong_ratio_is_refused() {
+    use tintapartitura::MeterArgs;
+    assert!(MeterArgs::parse("meter=3/4").unwrap().build().is_err(), "no mode");
+    assert!(MeterArgs::parse("mode=scale,meter=3/4").unwrap().build().is_err(), "no ratio");
+    assert!(
+        MeterArgs::parse("mode=rebar,meter=3/4,range=0-3").unwrap().build().is_err(),
+        "measures count from 1"
+    );
+    assert!(MeterArgs::parse("mode=rebar,wat=1").is_err());
+    let mut document = Document::from_bytes(TWO_BARS.into(), "test".into()).unwrap();
+    let odd = MeterArgs::parse("mode=scale,meter=3/4,ratio=3/2").unwrap().build().unwrap();
+    assert!(document.change_meter(&odd).is_err() && !document.can_undo());
+}

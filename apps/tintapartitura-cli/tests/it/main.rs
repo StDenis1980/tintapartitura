@@ -597,3 +597,42 @@ fn song_words_are_laid_under_the_notes_after_a_preview_and_one_undo_takes_them_b
     let (listed, _) = s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1}));
     assert!(!listed.to_string().contains("чір"), "{listed}");
 }
+
+#[test]
+fn the_meter_of_music_is_changed_through_one_tool_with_a_dry_run_and_one_undo() {
+    let dir = folder("meter-change");
+    let mut s = Session::start(&[&dir, &dir]);
+    let (info, failed) = s.call("new_score", json!({"instruments": [{"instrument": "voice"}], "measures": 4}));
+    assert!(!failed, "{info}");
+    assert!(
+        !s.call(
+            "write_note",
+            json!({"part": 1, "measure": 1, "note": 1, "step": "C", "length": {"value": "whole"}})
+        )
+        .1
+    );
+
+    let rebar = json!({"mode": "rebar", "beats": 2, "beatType": 4});
+    let (dry, failed) = s.call("change_meter", json!({"mode": "rebar", "beats": 2, "beatType": 4, "dryRun": true}));
+    assert!(!failed, "{dry}");
+    assert_eq!((dry["measuresBefore"].as_u64(), dry["measuresAfter"].as_u64()), (Some(4), Some(8)));
+    let (done, failed) = s.call("change_meter", rebar);
+    assert!(!failed, "{done}");
+    for key in ["measuresBefore", "measuresAfter", "toMeasure", "lastMeasureShort"] {
+        assert_eq!(dry[key], done[key], "{key}: a dry run says what the change does");
+    }
+    assert!(s.call("undo", json!({})).0["done"] == true);
+    assert_eq!(s.call("score_info", json!({})).0["parts"][0]["measures"], 4);
+
+    // Without a mode, or with music left over and no word on it, it is refused and nothing changes.
+    assert!(s.call("change_meter", json!({"beats": 3, "beatType": 4})).1);
+    let (left, failed) = s.call("change_meter", json!({"mode": "rebar", "beats": 3, "beatType": 4}));
+    assert!(failed && left.to_string().contains("left"), "{left}");
+    assert!(
+        !s.call(
+            "change_meter",
+            json!({"mode": "rebar", "beats": 3, "beatType": 4, "remainder": "pad"})
+        )
+        .1
+    );
+}

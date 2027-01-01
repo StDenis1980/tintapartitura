@@ -11,7 +11,7 @@ use craft_i18n::Lang;
 use craft_mcp_server::{Effect, Info, Server, Tools, image_result, object, string, text_result, tool};
 use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
 use serde_json::{Value, json};
-use tintapartitura::{Document, Error, Fonts, Language, Move, Transposition, Way, describe};
+use tintapartitura::{Document, Error, Fonts, Language, MeterArgs, Move, Transposition, Way, describe};
 
 use crate::roots::{Roots, shown, write_new};
 
@@ -761,6 +761,54 @@ impl Partitura {
             .set_meter(measure, beats, beat_type)
             .map_err(|e| describe(Lang::EN, &e))?;
         self.signature(0, measure)
+    }
+
+    fn change_meter(&mut self, args: &Value) -> Result<Value, String> {
+        let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_owned);
+        let flag = |key: &str| args.get(key).and_then(Value::as_bool);
+        let measure = |key: &str| args.get(key).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+        let range = args.get("scope").and_then(Value::as_str) == Some("range");
+        if range && measure("fromMeasure").is_none() {
+            return Err("`fromMeasure` counts from 1".into());
+        }
+        let request = MeterArgs {
+            mode: text("mode"),
+            beats: int(args, "beats").and_then(|n| u8::try_from(n).ok()),
+            beat_type: int(args, "beatType").and_then(|n| u8::try_from(n).ok()),
+            ratio: text("ratio"),
+            from: if range { measure("fromMeasure") } else { None },
+            to: if range { measure("toMeasure") } else { None },
+            inner: text("innerMeters"),
+            remainder: text("remainder"),
+            keep_tempo: flag("preserveTempo"),
+            confirm: flag("confirm"),
+            dry_run: None,
+        };
+        let change = request.build()?;
+        let dry = flag("dryRun").unwrap_or(false);
+        let d = self.document()?;
+        let plan = if dry {
+            d.preview_meter_change(&change)
+        } else {
+            d.change_meter(&change)
+        }
+        .map_err(|e| describe(Lang::EN, &e))?;
+        Ok(json!({
+            "dryRun": dry,
+            "unchanged": plan.unchanged,
+            "measuresBefore": plan.measures_before,
+            "measuresAfter": plan.measures_after,
+            "fromMeasure": plan.from + 1,
+            "toMeasure": plan.to + 1,
+            "mismatchedMeasures": plan.mismatched,
+            "firstMismatchedMeasure": plan.first_mismatch.map(|m| m + 1),
+            "removedMeterSigns": plan.removed_signs,
+            "oldMeterRestoredAfter": plan.restored,
+            "lastMeasureShort": plan.short_last,
+            "restsAdded": plan.padded,
+            "tempoMarksChanged": plan.tempo_marks,
+            "canUndo": d.can_undo(),
+        }))
     }
 
     /// The meter and key in force in a measure of a part, for an answer.
@@ -1634,6 +1682,29 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "change_meter",
+                "Change the meter of music",
+                "Changes the meter of a score that has notes, in every instrument at once. mode `signature` changes only the sign (nothing moves); `rebar` counts the same music again into measures of the new meter (a note over a new bar line is tied); `scale` first makes the notes longer or shorter by `ratio` (2/1, 4/1, 1/2 or 1/4; an eighth becomes a quarter at 2/1) and tempo marks follow. Music left after the last whole measure is an error unless `remainder` says `pad` or `short`. Signs of meter inside the passage are an error unless `innerMeters` says `single` or `until-next`. `dryRun` only reports what would happen. One undo takes it back.",
+                object(
+                    json!({
+                        "mode": {"type": "string", "enum": ["signature", "rebar", "scale"]},
+                        "beats": {"type": "integer", "minimum": 1, "maximum": 32},
+                        "beatType": {"type": "integer", "enum": [1, 2, 4, 8, 16, 32]},
+                        "ratio": {"type": "string", "description": "scale only: 2/1, 4/1, 1/2 or 1/4"},
+                        "scope": {"type": "string", "enum": ["all", "range"]},
+                        "fromMeasure": {"type": "integer", "minimum": 1},
+                        "toMeasure": {"type": "integer", "minimum": 1},
+                        "preserveTempo": {"type": "boolean"},
+                        "remainder": {"type": "string", "enum": ["block", "pad", "short"]},
+                        "innerMeters": {"type": "string", "enum": ["ask", "single", "until-next"]},
+                        "confirm": {"type": "boolean", "description": "signature only: go on although some measures do not fill the new meter"},
+                        "dryRun": {"type": "boolean"},
+                    }),
+                    &["mode", "beats", "beatType"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "add_instrument",
                 "Add an instrument",
                 "Adds a part for an instrument under the others, with empty measures that follow the first part's meters and keys.",
@@ -1807,6 +1878,7 @@ impl Tools for Partitura {
             "delete_measure" => self.change_measure(args, false),
             "set_key" => self.set_key(args),
             "set_meter" => self.set_meter(args),
+            "change_meter" => self.change_meter(args),
             "add_instrument" => self.add_instrument(args),
             "remove_instrument" => self.remove_instrument(args),
             "undo" => self.history(true),

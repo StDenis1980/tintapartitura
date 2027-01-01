@@ -61,7 +61,8 @@ comes with the window's control channel.
 | `toggle_double_bar`, `toggle_sign` | Puts or takes a double bar line; a segno or coda |
 | `toggle_ending`, `set_rehearsal` | A first or second ending over measures; a boxed rehearsal mark |
 | `set_dynamic`, `set_lyric`, `set_chord_symbol` | A dynamic mark, a lyric syllable, a chord symbol such as `F#m7` |
-| `set_key`, `set_meter` | Key (sharps or flats) and meter from a measure on |
+| `set_key`, `set_meter` | Key (sharps or flats) and meter from a measure on; `set_meter` works on empty measures only |
+| `change_meter` | Changes the meter of music that is written: `mode` signature (only the sign), rebar (keep the notes, move the bar lines) or scale (`ratio` 2/1, 4/1, 1/2, 1/4 first), for the whole score or `fromMeasure`–`toMeasure`; `innerMeters`, `remainder`, `preserveTempo`, `confirm`; `dryRun` only says what would happen. One undo step |
 | `append_measure`, `remove_last_measure` | Add an empty measure at the end; remove an empty last one |
 | `add_instrument`, `remove_instrument` | Add a part under the others; take a part out |
 | `undo`, `redo` | Take back or redo a change |
