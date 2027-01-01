@@ -11,7 +11,7 @@ use craft_i18n::Lang;
 use craft_mcp_server::{Effect, Info, Server, Tools, image_result, object, string, text_result, tool};
 use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
 use serde_json::{Value, json};
-use tintapartitura::{Document, Error, Fonts, MeterArgs, describe};
+use tintapartitura::{Document, Error, Fonts, Language, MeterArgs, Move, Transposition, Way, describe};
 
 use crate::roots::{Roots, shown, write_new};
 
@@ -79,6 +79,30 @@ fn ok(value: Value) -> Value {
 
 fn int(args: &Value, key: &str) -> Option<i64> {
     args.get(key).and_then(Value::as_i64)
+}
+
+/// The instrument ranges a call changes, from its `ranges`.
+fn ranges_of(args: &Value) -> Result<tintapartitura::settings::Ranges, String> {
+    let mut ranges = tintapartitura::settings::Ranges::new();
+    for range in args.get("ranges").and_then(Value::as_array).into_iter().flatten().take(64) {
+        let text = |key: &str| range.get(key).and_then(Value::as_str).unwrap_or_default();
+        let (instrument, low, high) = (text("instrument"), text("low"), text("high"));
+        if [low, high].iter().any(|note| craft_notation::Pitch::parse(note).is_none()) {
+            return Err(format!("{instrument}: give `low` and `high` as notes such as C4 or Bb3"));
+        }
+        ranges.insert(instrument.to_owned(), [low.to_owned(), high.to_owned()]);
+    }
+    Ok(ranges)
+}
+
+/// What the page turns proposed are, with the measures counted from 1.
+fn turns_json(found: &tintapartitura::PageTurns) -> Value {
+    let proposed: Vec<Value> = found
+        .proposed
+        .iter()
+        .map(|t| json!({"page": t.page, "startsMeasure": t.measure + 1, "quarterNotesToTurn": t.quarters}))
+        .collect();
+    json!({"pageTurns": proposed, "pagesWithoutARest": found.unsolved})
 }
 
 /// A place counted from 1, as the command line counts it.
@@ -468,6 +492,46 @@ impl Partitura {
         Ok(answer)
     }
 
+    fn distribute_lyrics(&mut self, args: &Value) -> Result<Value, String> {
+        let at = note_at(args)?;
+        let text = args.get("text").and_then(Value::as_str).ok_or("`text` is the words of the song")?;
+        let language = match args.get("language").and_then(Value::as_str) {
+            None => Language::Auto,
+            Some(code) => Language::from_code(code).ok_or("`language` is auto, uk, ru or es")?,
+        };
+        let verse = int(args, "verse")
+            .map_or(Some(1), |n| u8::try_from(n).ok())
+            .filter(|n| (1..=9).contains(n))
+            .ok_or("`verse` is 1 to 9")?;
+        let replace = args.get("replace").and_then(Value::as_bool).unwrap_or(false);
+        let preview = args.get("preview").and_then(Value::as_bool).unwrap_or(false);
+        let plan = if preview {
+            self.document()?
+                .plan_lyrics(at, text, language, verse)
+                .map_err(|e| describe(Lang::EN, &e))?
+        } else {
+            self.edit(at, |d| d.distribute_lyrics(at, text, language, verse, replace).map(|_| ()))?;
+            // What was written is the plan as it stood before; the replaced count is what it was.
+            self.document()?
+                .plan_lyrics(at, text, language, verse)
+                .map_err(|e| describe(Lang::EN, &e))?
+        };
+        let shown = |n: &craft_notation::NoteRef| json!({"part": n.part + 1, "measure": n.measure + 1, "note": n.note + 1});
+        let mut result = json!({
+            "placed": plan.placed.iter().map(|p| json!({"at": shown(&p.at), "text": p.text, "syllabic": p.syllabic})).collect::<Vec<_>>(),
+            "held": plan.held.iter().map(shown).collect::<Vec<_>>(),
+            "surplusSyllables": plan.surplus,
+            "notesWithoutSyllable": plan.bare,
+            "preview": preview,
+        });
+        if preview {
+            result["wouldReplace"] = json!(plan.replaced);
+        } else {
+            result["canUndo"] = json!(true);
+        }
+        Ok(result)
+    }
+
     fn set_chord_symbol(&mut self, args: &Value) -> Result<Value, String> {
         let at = note_at(args)?;
         let text = args
@@ -570,16 +634,108 @@ impl Partitura {
     }
 
     fn transpose(&mut self, args: &Value) -> Result<Value, String> {
-        let semitones = int(args, "semitones")
-            .and_then(|n| i8::try_from(n).ok())
-            .ok_or("`semitones` is a whole number, -24 to 24")?;
         let part = args.get("part").map(|_| place(args, "part")).transpose()?;
+        let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+        let ranges = ranges_of(args)?;
+        let d = self.document()?;
+        let count = d.measures(part.unwrap_or(0)).len();
+        // `first` and `last` are whole measures; either one alone takes the other's end of the score.
+        let measures = if args.get("first").is_some() || args.get("last").is_some() {
+            let first = if args.get("first").is_some() { place(args, "first")? } else { 0 };
+            let last = if args.get("last").is_some() {
+                place(args, "last")?
+            } else {
+                count.saturating_sub(1)
+            };
+            Some((first, last))
+        } else {
+            None
+        };
+        let what = match (args.get("semitones"), args.get("key").and_then(Value::as_str)) {
+            (Some(_), None) => {
+                let semitones = int(args, "semitones")
+                    .and_then(|n| i8::try_from(n).ok())
+                    .ok_or("`semitones` is a whole number, -24 to 24")?;
+                Transposition {
+                    by: Move::Semitones(semitones),
+                    part,
+                    measures,
+                }
+            }
+            (None, Some(key)) => {
+                let way = match args.get("direction").and_then(Value::as_str).unwrap_or("nearest") {
+                    "up" => Way::Up,
+                    "down" => Way::Down,
+                    "nearest" => Way::Nearest,
+                    _ => return Err("`direction` is up, down or nearest".into()),
+                };
+                d.move_to_key(key, way, part, measures)
+                    .ok_or_else(|| format!("`{key}` is not a key: give a note name such as Bb or F# and, if you like, major or minor"))?
+            }
+            _ => return Err("give `semitones` or `key`, not both".into()),
+        };
+        // What the move leaves outside the range of an instrument is returned, not refused.
+        let warnings: Vec<Value> = d
+            .transposition_warnings(Lang::EN, &ranges, &what)
+            .map_err(|e| describe(Lang::EN, &e))?
+            .into_iter()
+            .map(|issue| match issue.note {
+                Some(n) => json!({"found": issue.text, "part": n.part + 1, "measure": n.measure + 1, "note": n.note + 1}),
+                None => json!({"found": issue.text}),
+            })
+            .collect();
         let at = NoteRef {
             part: part.unwrap_or(0),
-            measure: 0,
+            measure: measures.map_or(0, |m| m.0),
             note: 0,
         };
-        Ok(self.edit(at, |d| d.transpose(semitones, part))?.1)
+        let mut result = if dry_run {
+            edited(self.document()?, at)
+        } else {
+            self.edit(at, |d| d.transpose_by(&what))?.1
+        };
+        result["warnings"] = Value::Array(warnings);
+        result["dryRun"] = Value::Bool(dry_run);
+        Ok(result)
+    }
+
+    fn save_part_score(&mut self, args: &Value) -> Result<Value, String> {
+        let target = self
+            .roots
+            .new_target(args.get("path").and_then(Value::as_str).unwrap_or_default())?;
+        let part = place(args, "part")?;
+        let turns = args.get("page_turns").and_then(Value::as_bool).unwrap_or(false);
+        let (bytes, found) = self.document()?.part_score(part, turns).map_err(|e| describe(Lang::EN, &e))?;
+        write_new(&target, &bytes)?;
+        let mut result = turns_json(&found);
+        result["saved"] = Value::String(shown(&target));
+        Ok(result)
+    }
+
+    fn page_turns(&mut self, args: &Value) -> Result<Value, String> {
+        let part = if args.get("part").is_some() { place(args, "part")? } else { 0 };
+        let apply = args.get("apply").and_then(Value::as_bool).unwrap_or(false);
+        let d = self.document()?;
+        let found = d.page_turns(part).map_err(|e| describe(Lang::EN, &e))?;
+        let mut result = turns_json(&found);
+        if apply {
+            if d.parts().len() != 1 {
+                return Err(
+                    "page breaks are made in a score of one part: save the part with save_part_score first (with page_turns), or open it"
+                        .into(),
+                );
+            }
+            let measures: Vec<usize> = found.proposed.iter().map(|t| t.measure).collect();
+            let at = NoteRef {
+                part: 0,
+                measure: measures.first().copied().unwrap_or(0),
+                note: 0,
+            };
+            let done = self.edit(at, |d| d.set_page_breaks(&measures))?.1;
+            result["canUndo"] = done["canUndo"].clone();
+        }
+        result["applied"] = Value::Bool(apply);
+        Ok(result)
     }
 
     fn set_key(&mut self, args: &Value) -> Result<Value, String> {
@@ -839,15 +995,7 @@ impl Partitura {
     }
 
     fn check_score(&mut self, args: &Value) -> Result<Value, String> {
-        let mut ranges = tintapartitura::settings::Ranges::new();
-        for range in args.get("ranges").and_then(Value::as_array).into_iter().flatten().take(64) {
-            let text = |key: &str| range.get(key).and_then(Value::as_str).unwrap_or_default();
-            let (instrument, low, high) = (text("instrument"), text("low"), text("high"));
-            if [low, high].iter().any(|note| craft_notation::Pitch::parse(note).is_none()) {
-                return Err(format!("{instrument}: give `low` and `high` as notes such as C4 or Bb3"));
-            }
-            ranges.insert(instrument.to_owned(), [low.to_owned(), high.to_owned()]);
-        }
+        let ranges = ranges_of(args)?;
         let issues: Vec<Value> = self
             .document()?
             .check(craft_i18n::Lang::EN, &ranges)
@@ -1374,6 +1522,18 @@ impl Tools for Partitura {
                 Effect::Edits,
             ),
             tool(
+                "distribute_lyrics",
+                "Lay song words under the notes",
+                "Cuts the words into syllables (Ukrainian, Russian or Spanish; hyphens typed in a word win; a word ending in a hyphen goes on; `_` holds a note) and puts one under each note of the voice, from the given note on, skipping rests, grace notes and the end of a tie. `verse` is 1 to 9; other verses stay. The answer lists the syllables placed, syllables left over, and notes left bare. Words already in the verse are replaced only with `replace`; with `preview` nothing changes. One change you can undo.",
+                object(
+                    note_props(
+                        json!({"text": {"type": "string", "maxLength": 200000}, "language": {"type": "string", "enum": ["auto", "uk", "ru", "es"]}, "verse": {"type": "integer", "minimum": 1, "maximum": 9}, "replace": {"type": "boolean"}, "preview": {"type": "boolean"}}),
+                    ),
+                    &["part", "measure", "note", "text"],
+                ),
+                Effect::Edits,
+            ),
+            tool(
                 "set_chord_symbol",
                 "Put a chord symbol",
                 "Puts a chord symbol such as F#m7 or Bb/D over the note, in place of one there; empty text takes it away.",
@@ -1457,10 +1617,39 @@ impl Tools for Partitura {
             tool(
                 "transpose",
                 "Transpose the score",
-                "Moves every part, key and chord symbol up (or down, negative) by `semitones`; with `part`, that part alone.",
+                "Moves notes, keys and chord symbols, as one step you can undo: up (or down, negative) by `semitones`, or into the `key` named (\"Bb\", \"F# minor\"; without a mode the key keeps the mode it is in), up, down or the nearest way (`direction`). With `part`, that part alone; with `first` and `last`, only those whole measures, and the key they left is said again after them. The result lists `warnings`: notes outside their instrument's range (change the limits with `ranges` as in check_score) and ties that lose their other end. With `dry_run` nothing is changed and the warnings are the preview.",
                 object(
-                    json!({"semitones": {"type": "integer", "minimum": -24, "maximum": 24}, "part": {"type": "integer", "minimum": 1}}),
-                    &["semitones"],
+                    json!({
+                        "semitones": {"type": "integer", "minimum": -24, "maximum": 24},
+                        "key": {"type": "string", "description": "The key to go to, such as Bb, F# minor, E♭ major."},
+                        "direction": {"type": "string", "enum": ["up", "down", "nearest"], "description": "Only with `key`; nearest by default."},
+                        "part": {"type": "integer", "minimum": 1},
+                        "first": {"type": "integer", "minimum": 1},
+                        "last": {"type": "integer", "minimum": 1},
+                        "dry_run": {"type": "boolean"},
+                        "ranges": {"type": "array", "maxItems": 64, "items": {"type": "object", "properties": {"instrument": string("flute, alto-sax, violin…"), "low": string("Lowest written note, such as C4."), "high": string("Highest written note, such as D7.")}, "required": ["instrument", "low", "high"]}},
+                    }),
+                    &[],
+                ),
+                Effect::Edits,
+            ),
+            tool(
+                "save_part_score",
+                "Save a part as a score of its own",
+                "Writes one part as a MusicXML file of its own (a new file in a folder this server may write to, never a file that is there), to be opened and edited: its notes, ties and keys, with the tempo and rehearsal marks of the score and without the score's line and page breaks. The open score is not changed. With `page_turns`, page breaks are added so that each right-hand page ends in a rest or a long note; the result lists them.",
+                object(
+                    json!({"part": {"type": "integer", "minimum": 1}, "path": string("The new file: absolute, or relative to the first write folder."), "page_turns": {"type": "boolean"}}),
+                    &["part", "path"],
+                ),
+                Effect::Files,
+            ),
+            tool(
+                "page_turns",
+                "Where a player can turn the page",
+                "Lays the part out as its own sheet and says, for each right-hand page that does not end in a rest or a long note, which measure the next page should start with (breaks already asked for stay). `pagesWithoutARest` are pages for which no place was found. With `apply`, in a score of one part, the breaks are written as one change you can undo.",
+                object(
+                    json!({"part": {"type": "integer", "minimum": 1}, "apply": {"type": "boolean"}}),
+                    &[],
                 ),
                 Effect::Edits,
             ),
@@ -1674,6 +1863,7 @@ impl Tools for Partitura {
             "copy_notes" => self.copy_notes(args),
             "set_dynamic" => self.set_dynamic(args),
             "set_lyric" => self.set_lyric(args),
+            "distribute_lyrics" => self.distribute_lyrics(args),
             "set_chord_symbol" => self.set_chord_symbol(args),
             "set_text" => self.set_above(args, false),
             "set_tempo" => self.set_above(args, true),
@@ -1681,6 +1871,8 @@ impl Tools for Partitura {
             "set_clef" => self.set_clef(args),
             "set_pickup" => self.set_pickup(args),
             "transpose" => self.transpose(args),
+            "save_part_score" => self.save_part_score(args),
+            "page_turns" => self.page_turns(args),
             "set_score_info" => self.set_score_info(args),
             "set_page" => self.set_page(args),
             "delete_measure" => self.change_measure(args, false),

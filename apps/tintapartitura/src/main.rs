@@ -34,13 +34,44 @@ use std::process::ExitCode;
 
 use craft_i18n::Lang;
 use craft_notation::{INSTRUMENTS, LineKind, NewScore, NoteRef, NoteValue, PitchChange, Step};
-use tintapartitura::{Document, Error, Fonts, MeterArgs, describe_plan, settings, staff_names};
+use tintapartitura::{Document, Error, Fonts, MeterArgs, Way, describe_plan, settings, staff_names};
 
 fn export(score: &std::path::Path, out: &std::path::Path, part: Option<usize>) -> Result<(), Error> {
     let document = Document::open(score)?;
     std::fs::write(out, document.pdf(&Fonts::load()?, part)?)?;
     for skipped in &document.skipped {
         eprintln!("not shown: {skipped}");
+    }
+    Ok(())
+}
+
+/// One part as a score of its own, in a new file: what the page turns would be is said, and
+/// a file that is there is never replaced.
+fn part_score(score: &std::path::Path, part: &str, out: &std::path::Path, turns: bool) -> Result<(), String> {
+    use std::io::Write;
+    let part = part
+        .parse::<usize>()
+        .ok()
+        .and_then(|p| p.checked_sub(1))
+        .ok_or("the part counts from 1")?;
+    let document = Document::open(score).map_err(|e| e.to_string())?;
+    let (bytes, found) = document.part_score(part, turns).map_err(|e| e.to_string())?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(out)
+        .map_err(|e| format!("{}: {e}", out.display()))?;
+    file.write_all(&bytes).map_err(|e| e.to_string())?;
+    for turn in &found.proposed {
+        eprintln!(
+            "page {} ends before measure {} ({:.0} quarter notes to turn)",
+            turn.page,
+            turn.measure + 1,
+            turn.quarters
+        );
+    }
+    for page in &found.unsolved {
+        eprintln!("page {page}: no rest to turn on was found");
     }
     Ok(())
 }
@@ -56,6 +87,8 @@ enum Change {
     Tempo(String),
     Transpose(i8),
     TransposePart(i8),
+    /// Into a key: its name, the way, the measures (from 0) and whether the part alone.
+    TransposeKey(String, Way, Option<(usize, usize)>, bool),
     Title(String),
     /// A place in `PAPERS`.
     Paper(usize),
@@ -205,6 +238,23 @@ fn parse_change(text: &str) -> Option<(NoteRef, Change)> {
             "tempo" => Change::Tempo(value.to_owned()),
             "transpose" => Change::Transpose(value.parse().ok()?),
             "transpose-part" => Change::TransposePart(value.parse().ok()?),
+            "transpose-key" | "transpose-key-part" => {
+                // KEY[:up|down|near][:FIRST-LAST]
+                let (mut way, mut measures) = (Way::Nearest, None);
+                for field in fields.by_ref() {
+                    match field {
+                        "up" => way = Way::Up,
+                        "down" => way = Way::Down,
+                        "near" => way = Way::Nearest,
+                        range => {
+                            let (first, last) = range.split_once('-').unwrap_or((range, range));
+                            let number = |n: &str| n.parse::<usize>().ok()?.checked_sub(1);
+                            measures = Some((number(first)?, number(last)?));
+                        }
+                    }
+                }
+                Change::TransposeKey(value.to_owned(), way, measures, kind == "transpose-key-part")
+            }
             "title" => Change::Title(value.to_owned()),
             "paper" => Change::Paper(tintapartitura::PAPERS.iter().position(|p| p.0 == value)?),
             "staff-size" => Change::Staff(value.parse().ok()?),
@@ -301,6 +351,20 @@ fn edit(score: &std::path::Path, args: &[PathBuf]) -> Result<(), String> {
                     Change::Tempo(text) => document.set_tempo(note, &text),
                     Change::Transpose(semitones) => document.transpose(semitones, None),
                     Change::TransposePart(semitones) => document.transpose(semitones, Some(note.part)),
+                    Change::TransposeKey(key, way, measures, part_only) => {
+                        let part = part_only.then_some(note.part);
+                        let what = document
+                            .move_to_key(&key, way, part, measures)
+                            .ok_or_else(|| format!("{key} is not a key"))?;
+                        // What the move leaves outside the range of an instrument is said, not stopped.
+                        for issue in document
+                            .transposition_warnings(Lang::EN, &Default::default(), &what)
+                            .map_err(|e| e.to_string())?
+                        {
+                            eprintln!("warning: {}", issue.text);
+                        }
+                        document.transpose_by(&what)
+                    }
                     Change::Title(text) => document.set_title(&text),
                     Change::Paper(paper) => document.set_page(Some(paper), None),
                     Change::Staff(mm) => document.set_page(None, Some(mm)),
@@ -377,6 +441,7 @@ fn export_settings(out: &std::path::Path) -> Result<(), String> {
 const USAGE: &str = "usage:
   tintapartitura [SCORE]
   tintapartitura SCORE --pdf OUT.pdf [--part N | --concert]
+  tintapartitura SCORE --part-score PART OUT.musicxml [--page-turns]
   tintapartitura SCORE --print [PRINTER]
   tintapartitura SCORE --change PART:MEASURE:NOTE:WHAT ... --save OUT
   tintapartitura SCORE --change-meter mode=scale,meter=3/4,ratio=2/1[,range=1-47][,dry-run=yes] ... [--save OUT]
@@ -385,8 +450,10 @@ const USAGE: &str = "usage:
   tintapartitura --export-settings FILE | --import-settings FILE
   tintapartitura --help | --version
 
+--part-score writes one part as a score of its own, with the tempo and rehearsal marks of the score and, with --page-turns, page breaks
+that let its player turn on a rest; the score is not changed and a file that is there is not replaced.
 PART, MEASURE and NOTE count from 1. WHAT is step:N, half:N, octave:N, write:A..G, chord:A..G,
-length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, 8va[:LASTMEASURE], 8vb[:LASTMEASURE], pedal[:LASTMEASURE], repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|turn|inverted-turn|mordent|inverted-mordent|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
+length:1|2|4|8|16|32 (add . for a dot), tie, slur, unslur, crescendo, diminuendo, 8va[:LASTMEASURE], 8vb[:LASTMEASURE], pedal[:LASTMEASURE], repeat:start|end, break:line|page, double-bar, segno, coda, ending:1|2[-LAST], rehearsal:LETTER, paste:FIRST[-LAST], text:WORDS, tempo:MARK, insert-measure, delete-measure, transpose:SEMITONES, transpose-part:SEMITONES (the part named by PART), transpose-key:KEY[:up|down|near][:FIRST[-LAST]] such as transpose-key:Bb:up:5-12 (notes outside an instrument's range are listed; transpose-key-part moves the part named by PART alone), title:TEXT, paper:a4|a4-landscape|letter|letter-landscape|a3|b4, staff-size:MM, composer:NAME, pickup:BEATS, clef:treble|bass|alto|tenor, mark:staccato|accent|tenuto|strong-accent|fermata|breath-mark|trill-mark|turn|inverted-turn|mordent|inverted-mordent|up-bow|down-bow, rest, triplet, tuplet:3|5|6, grace, second-voice, delete,
 dynamic:pp..ff or dynamic:none, key:SHARPS or meter:3/4,
 lyric:SYLLABLE (end it with - if the word goes on), chordsym:NAME such as F#m7 or Bb/D.
 An empty lyric: or chordsym: removes it.
@@ -429,6 +496,13 @@ fn main() -> ExitCode {
         }
         [score, flag, out, concert] if flag.as_os_str() == "--pdf" && concert.as_os_str() == "--concert" => {
             export_concert(score, out).map_err(|e| e.to_string())
+        }
+        [score, flag, part, out, rest @ ..] if flag.as_os_str() == "--part-score" => {
+            let turns = rest.iter().any(|r| r.as_os_str() == "--page-turns");
+            match (part.to_str(), rest.len() <= usize::from(turns)) {
+                (Some(part), true) => part_score(score, part, out, turns),
+                _ => Err(USAGE.into()),
+            }
         }
         [score, flag] if flag.as_os_str() == "--print" => print(score, None).map_err(|e| e.to_string()),
         [score, flag, printer] if flag.as_os_str() == "--print" => {

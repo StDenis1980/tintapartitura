@@ -49,6 +49,8 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("score.transpose", None, Some("Transpose…")),
             Item("file.save_pdf", None, Some("Save as PDF…")),
             Item("file.save_part_pdf", None, Some("Save a part as PDF…")),
+            Item("file.save_part_score", None, Some("Save a part as its own score…")),
+            Item("score.page_turns", None, Some("Page turns…")),
             Item("file.save_all_parts", None, Some("Save all parts as PDF…")),
             Item("score.check", None, Some("Check before printing…")),
             Item("file.print", None, Some("Print…")),
@@ -97,6 +99,7 @@ fn items(tab: Tab) -> &'static [Item] {
             Item("note.text", None, Some("Text")),
             Item("note.tempo", None, Some("Tempo")),
             Item("note.lyric", None, Some("Lyrics")),
+            Item("note.lay_lyrics", None, Some("Lay out song words…")),
             Item("note.chord_symbol", None, Some("Chord symbol")),
             DIVIDER,
             Item("note.mark_staccato", None, Some("Staccato")),
@@ -219,6 +222,8 @@ impl Viewer {
             | "file.save_as"
             | "file.save_pdf"
             | "file.save_part_pdf"
+            | "file.save_part_score"
+            | "score.page_turns"
             | "file.save_all_parts"
             | "score.check"
             | "note.spread_chords"
@@ -230,8 +235,8 @@ impl Viewer {
             "app.forget_reports" => !self.store.get().reports.install_id.is_empty(),
             "note.first" => open.is_some(),
             "file.print" => open.is_some() && self.sent.is_none(),
-            "note.tie" | "note.lyric" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.line_8va" | "note.line_8vb"
-            | "note.pedal_line" | "note.flip_stem" | "note.beam" | "note.delete" | "note.sharpen" | "note.flatten" => {
+            "note.tie" | "note.lyric" | "note.lay_lyrics" | "note.slur" | "note.crescendo" | "note.diminuendo" | "note.line_8va"
+            | "note.line_8vb" | "note.pedal_line" | "note.flip_stem" | "note.beam" | "note.delete" | "note.sharpen" | "note.flatten" => {
                 note.is_some_and(|n| !n.rest)
             }
             "note.interval_2" | "note.interval_3" | "note.interval_4" | "note.interval_5" | "note.interval_6" | "note.interval_7"

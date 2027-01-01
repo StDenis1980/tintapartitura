@@ -438,6 +438,166 @@ fn text_for_a_lyric_a_chord_symbol_or_a_dynamic_has_a_limit() {
     assert!(!s.call("set_lyric", ok).1);
 }
 
+/// A flute in F major: A6 and B♭6 in the first measure, F5 in the second.
+const FLUTE_IN_F: &str = r#"<score-partwise><part-list><score-part id="P1"><part-name>Flute</part-name><midi-instrument id="I"><midi-program>74</midi-program></midi-instrument></score-part></part-list>
+<part id="P1"><measure number="1"><attributes><divisions>1</divisions><key><fifths>-1</fifths></key></attributes>
+<note><pitch><step>A</step><octave>6</octave></pitch><duration>2</duration><type>half</type></note>
+<note><pitch><step>B</step><alter>-1</alter><octave>6</octave></pitch><duration>2</duration><type>half</type></note></measure>
+<measure number="2"><note><pitch><step>F</step><octave>5</octave></pitch><duration>4</duration><type>whole</type></note></measure></part></score-partwise>"#;
+
+#[test]
+fn a_score_moves_into_a_key_and_the_notes_out_of_range_are_listed_first() {
+    let dir = folder("transpose-key");
+    std::fs::write(dir.join("flute.musicxml"), FLUTE_IN_F).unwrap();
+    let mut s = Session::start(&[&dir, &dir]);
+    s.call("open_score", json!({"path": "flute.musicxml"}));
+    let first_pitch = |s: &mut Session| s.call("list_notes", json!({"part": 1})).0["notes"][0]["pitch"].clone();
+    let before = first_pitch(&mut s);
+
+    // Up a fourth takes the flute above its top note; the preview says where and changes nothing.
+    let (preview, failed) = s.call("transpose", json!({"key": "Bb", "direction": "up", "dry_run": true}));
+    assert!(!failed, "{preview}");
+    assert_eq!(preview["dryRun"], true);
+    let warnings = preview["warnings"].as_array().unwrap();
+    assert!(
+        !warnings.is_empty() && warnings.iter().all(|w| w["measure"] == 1 && w["part"] == 1),
+        "{preview}"
+    );
+    assert_eq!(first_pitch(&mut s), before);
+    assert_eq!(preview["canUndo"], false, "a preview leaves nothing to take back");
+
+    // Down a fifth stays in range; the same words apply it and one undo takes it back.
+    let (done, failed) = s.call("transpose", json!({"key": "B♭ major", "direction": "down"}));
+    assert!(!failed && done["warnings"].as_array().unwrap().is_empty(), "{done}");
+    assert_ne!(first_pitch(&mut s), before);
+    assert!(!s.call("undo", json!({})).1);
+    assert_eq!(first_pitch(&mut s), before);
+
+    // Only the second measure: the first stays and the key it left is said again.
+    let (done, failed) = s.call("transpose", json!({"key": "C", "direction": "down", "first": 2, "last": 2}));
+    assert!(!failed, "{done}");
+    assert_eq!(first_pitch(&mut s), before);
+    assert!(s.call("transpose", json!({"key": "H"})).1);
+    assert!(s.call("transpose", json!({"key": "C", "semitones": 2})).1, "one or the other");
+    assert!(
+        s.call("transpose", json!({"key": "C", "first": 5, "last": 6})).1,
+        "no such measures"
+    );
+}
+
+/// Two parts of 120 measures of four quarter notes each; the second rests in measures 41 and 42.
+fn long_duet() -> String {
+    let notes = "<note><pitch><step>C</step><octave>4</octave></pitch><duration>256</duration><type>quarter</type></note>".repeat(4);
+    let rest = "<note><rest measure=\"yes\"/><duration>1024</duration></note>";
+    let part = |id: &str, silent: bool| {
+        let measures: String = (1..=120)
+            .map(|n| {
+                let head = if n == 1 {
+                    "<attributes><divisions>256</divisions></attributes>"
+                } else {
+                    ""
+                };
+                let marks = if id == "P1" && n == 1 {
+                    "<direction><direction-type><rehearsal>A</rehearsal></direction-type></direction>"
+                } else {
+                    ""
+                };
+                let body = if silent && (41..=42).contains(&n) { rest } else { notes.as_str() };
+                format!(r#"<measure number="{n}">{head}{marks}{body}</measure>"#)
+            })
+            .collect();
+        format!(r#"<part id="{id}">{measures}</part>"#)
+    };
+    format!(
+        r#"<score-partwise><part-list><score-part id="P1"><part-name>First</part-name></score-part><score-part id="P2"><part-name>Second</part-name></score-part></part-list>{}{}</score-partwise>"#,
+        part("P1", false),
+        part("P2", true)
+    )
+}
+
+#[test]
+fn a_part_is_saved_as_a_score_of_its_own_with_page_turns_and_nothing_is_replaced() {
+    let dir = folder("part-score");
+    std::fs::write(dir.join("duet.musicxml"), long_duet()).unwrap();
+    let mut s = Session::start(&[&dir, &dir]);
+    s.call("open_score", json!({"path": "duet.musicxml"}));
+
+    // The page turns of a part are listed first; a score of two parts takes no breaks itself.
+    let (turns, failed) = s.call("page_turns", json!({"part": 2}));
+    assert!(!failed, "{turns}");
+    let proposed = turns["pageTurns"].as_array().unwrap();
+    assert!(
+        proposed
+            .iter()
+            .any(|t| t["page"] == 1 && (41..=43).contains(&t["startsMeasure"].as_u64().unwrap())),
+        "{turns}"
+    );
+    let (refused, failed) = s.call("page_turns", json!({"part": 2, "apply": true}));
+    assert!(failed && refused.as_str().unwrap().contains("one part"), "{refused}");
+
+    let (saved, failed) = s.call("save_part_score", json!({"part": 2, "path": "second.musicxml", "page_turns": true}));
+    assert!(!failed, "{saved}");
+    assert!(!saved["pageTurns"].as_array().unwrap().is_empty());
+    assert!(
+        s.call("save_part_score", json!({"part": 2, "path": "second.musicxml"})).1,
+        "a file that is there is not replaced"
+    );
+    assert!(
+        s.call("save_part_score", json!({"part": 3, "path": "third.musicxml"})).1,
+        "no such part"
+    );
+    assert!(
+        s.call("save_part_score", json!({"part": 1, "path": "../outside.musicxml"})).1,
+        "only the write folder"
+    );
+    assert!(!dir.join("outside.musicxml").exists());
+
+    // The copy is a score of one part with its own breaks, and the duet was not touched.
+    let (info, failed) = s.call("open_score", json!({"path": "second.musicxml"}));
+    assert!(!failed, "{info}");
+    assert_eq!(info["parts"].as_array().unwrap().len(), 1);
+    assert_eq!(info["parts"][0]["name"], "Second");
+    // The breaks are there already, so there is nothing more to propose, and what is left is plain.
+    let (again, _) = s.call("page_turns", json!({}));
+    assert!(again["pageTurns"].as_array().unwrap().is_empty(), "{again}");
+    assert_eq!(std::fs::read_to_string(dir.join("duet.musicxml")).unwrap(), long_duet());
+}
+
+#[test]
+fn song_words_are_laid_under_the_notes_after_a_preview_and_one_undo_takes_them_back() {
+    let dir = folder("lyrics");
+    let mut s = Session::start(&[&dir, &dir]);
+    let (info, failed) = s.call("new_score", json!({"instruments": [{"instrument": "voice"}], "measures": 1}));
+    assert!(!failed, "{info}");
+    for (n, step) in ["C", "D", "E", "F"].iter().enumerate() {
+        let args = json!({"part": 1, "measure": 1, "note": n + 1, "step": step, "length": {"value": "quarter"}});
+        assert!(!s.call("write_note", args).1);
+    }
+    let words = |extra: Value| {
+        let mut a = json!({"part": 1, "measure": 1, "note": 1, "text": "вечірня зоря"});
+        a.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        a
+    };
+    let (seen, failed) = s.call("distribute_lyrics", words(json!({"preview": true})));
+    assert!(!failed, "{seen}");
+    assert_eq!(seen["placed"].as_array().unwrap().len(), 4, "{seen}");
+    assert_eq!(seen["surplusSyllables"].as_array().unwrap().len(), 1, "one syllable has no note");
+    let (listed, _) = s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1}));
+    assert!(!listed.to_string().contains("ве"), "a preview writes nothing");
+
+    let (done, failed) = s.call("distribute_lyrics", words(json!({})));
+    assert!(!failed, "{done}");
+    let (listed, _) = s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1}));
+    assert!(listed.to_string().contains("чір"), "{listed}");
+    assert!(
+        s.call("distribute_lyrics", words(json!({"text": "ля ля ля ля"}))).1,
+        "old words are kept unless replace says so"
+    );
+    assert!(!s.call("undo", json!({})).1);
+    let (listed, _) = s.call("list_notes", json!({"part": 1, "fromMeasure": 1, "toMeasure": 1}));
+    assert!(!listed.to_string().contains("чір"), "{listed}");
+}
+
 #[test]
 fn the_meter_of_music_is_changed_through_one_tool_with_a_dry_run_and_one_undo() {
     let dir = folder("meter-change");

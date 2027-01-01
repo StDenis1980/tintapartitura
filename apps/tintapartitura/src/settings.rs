@@ -171,7 +171,7 @@ pub fn import(store: &mut SettingsStore<Prefs>, path: &std::path::Path) -> Resul
 }
 
 /// Every command, with its English name and default key.
-pub const COMMANDS: [(&str, &str, Option<&str>); 147] = [
+pub const COMMANDS: [(&str, &str, Option<&str>); 150] = [
     ("file.new", "New score…", Some("Cmd+N")),
     ("measure.change_meter", "Change time signature…", Some("Cmd+Alt+M")),
     ("file.open", "Open…", Some("Cmd+O")),
@@ -182,6 +182,8 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 147] = [
     ("score.page", "Page setup…", None),
     ("file.save_pdf", "Save as PDF…", Some("Cmd+E")),
     ("file.save_part_pdf", "Save a part as PDF…", None),
+    ("file.save_part_score", "Save a part as its own score…", None),
+    ("score.page_turns", "Page turns…", None),
     ("file.save_all_parts", "Save all parts as PDF…", None),
     ("score.check", "Check before printing…", None),
     ("file.save_template", "Save as template…", None),
@@ -229,6 +231,7 @@ pub const COMMANDS: [(&str, &str, Option<&str>); 147] = [
     ("note.text", "Text over the note", Some("X")),
     ("note.tempo", "Tempo mark", Some("M")),
     ("note.lyric", "Lyrics", Some("L")),
+    ("note.lay_lyrics", "Lay out song words…", None),
     ("note.chord_symbol", "Chord symbol", Some("H")),
     ("note.slur", "Slur", Some("S")),
     ("note.unslur", "Remove slur", Some("Shift+S")),
